@@ -446,7 +446,7 @@ func (p durableProvider) Stream(_ context.Context, req types.Request) (<-chan ty
 	messages := req.Messages
 	counter(p.calls, p.run).Add(1)
 	deltas := agenttest.TextResponse("done " + p.run)
-	if !hasResult(messages) {
+	if !hasResult(messages.All()) {
 		deltas = agenttest.ToolCallResponse("call-1", p.tool, map[string]any{})
 	}
 	ch := make(chan types.Delta, len(deltas))
