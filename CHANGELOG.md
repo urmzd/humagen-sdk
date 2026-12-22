@@ -1,5 +1,19 @@
 # Changelog
 
+<!-- sr:release 0.89.0 -->
+## 0.89.0 (2026-12-22)
+
+### Features
+
+- **sandbox**: let docker sandboxes reach the hosts their grant allows (#304) ([9762e7c](https://github.com/urmzd/humagen-sdk/commit/9762e7c7f14daa0ba346f5e37c8c8037d94812d2))
+
+### Misc
+
+- publish the SDK guide under docs.withhumagen.com/sdk (#305) ([2dd25e8](https://github.com/urmzd/humagen-sdk/commit/2dd25e893ac8feb49176b1cf5c4a46e247e8a24b))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.88.1...v0.89.0)
+
+
 <!-- sr:release 0.88.0 -->
 ## 0.88.0 (2026-12-22)
 
