@@ -1,7 +1,7 @@
 [project]
 site_name = "Humagen SDK"
 site_description = "Build, operate and evaluate agents in Go."
-site_url = "https://docs.urmzd.com/humagen-sdk/"
+site_url = "https://docs.withhumagen.com/sdk/"
 repo_url = "https://github.com/urmzd/humagen-sdk"
 repo_name = "urmzd/humagen-sdk"
 extra_css = ["/brand/zensical.css", "assets/humagen-quickstart.css"]
@@ -24,7 +24,7 @@ nav = [
     { "Upgrade notes" = "guides/upgrading.md" },
   ] },
   { "All guides and decisions" = "guide-index.md" },
-  { "All project guides" = "https://docs.urmzd.com/" },
+  { "Humagen platform" = "https://docs.withhumagen.com/" },
 ]
 
 [project.theme]
