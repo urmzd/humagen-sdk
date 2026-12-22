@@ -618,6 +618,44 @@ func Groups(t *testing.T, newBus Factory) {
 		wantContiguous(t, seqs, 3, 4)
 	})
 
+	// A deadline that passes as an event arrives must not lose the event:
+	// the stream is past it, so the next commit would skip it for good.
+	t.Run("ARecvThatTimesOutLosesNoEvent", func(t *testing.T) {
+		const events = 500
+		b := newBus(t, Config{Retention: events, Backlog: events})
+		s := consume(t, b, context.WithoutCancel(t.Context()), "observer", on(Channel))
+		// The first Recv claims the lease, which takes longer than the
+		// deadlines below.
+		publish(t, b, text(Channel, "run_1", 1))
+		recvGroup(t, s, 1)
+		published := make(chan error, 1)
+		go func() { published <- publishRange(context.WithoutCancel(t.Context()), b, "run_1", 2, events) }()
+
+		giveUp := time.Now().Add(6 * waitLong)
+		for want := uint64(2); want <= events; {
+			if time.Now().After(giveUp) {
+				t.Fatalf("received %d of %d events", want-1, events)
+			}
+			// From too short to take an event to long enough to wait for
+			// one, so deadlines pass at every point of a Recv.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Duration(want%100)*time.Microsecond+20*time.Microsecond)
+			d, err := s.Recv(ctx)
+			cancel()
+			switch {
+			case errors.Is(err, context.DeadlineExceeded):
+				continue
+			case err != nil:
+				t.Fatalf("Recv of event %d: %v", want, err)
+			case d.Event.Seq != want:
+				t.Fatalf("got event %d after event %d: a Recv that timed out dropped what lay between", d.Event.Seq, want-1)
+			}
+			want++
+		}
+		if err := <-published; err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("TenantsHaveLeasesOfTheirOwn", func(t *testing.T) {
 		b := newBus(t, Config{Retention: 64, Backlog: 64, Lease: time.Second})
 		acme := consume(t, b, context.WithoutCancel(t.Context()), "egress", on(Channel))

@@ -103,18 +103,32 @@ func (g *groupStream) Recv(ctx context.Context) (Delivery, error) {
 		}
 	}
 	d, err := g.inner.next(ctx)
-	// An event read after the lease was lost belongs to the next owner.
-	if lost := g.ended(ctx); lost != nil {
-		return Delivery{}, lost
+	if err != nil {
+		if e := g.ended(ctx); e != nil {
+			return Delivery{}, e
+		}
+		return Delivery{}, err
 	}
-	return d, err
+	// An event read after the lease was lost belongs to the next owner. That
+	// ctx ended meanwhile is no reason to drop one: the reader has moved past
+	// it, so the caller's next commit would move the cursor past an event no
+	// one handled.
+	if over := g.over(); over != nil {
+		return Delivery{}, over
+	}
+	return d, nil
 }
 
-// ended reports why the stream cannot deliver, if it cannot.
+// ended reports why a Recv on ctx cannot deliver, if it cannot.
 func (g *groupStream) ended(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	return g.over()
+}
+
+// over reports why the stream itself has ended, if it has.
+func (g *groupStream) over() error {
 	select {
 	case <-g.closed:
 		return ErrClosed
