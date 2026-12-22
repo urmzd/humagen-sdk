@@ -218,6 +218,11 @@ type GroupStream interface {
 	// another member took the lease over, ErrClosed after Close or after
 	// the context Consume was given ended, and ErrSlowConsumer when this
 	// member fell too far behind. Each of them ends the stream.
+	//
+	// ctx bounds this call alone. When it ends first, Recv returns its
+	// error, the stream goes on and no event is lost: the next Recv returns
+	// the event this one would have. An event already read as ctx ends is
+	// returned, not dropped, so Recv may return an event on an ended ctx.
 	Recv(ctx context.Context) (Delivery, error)
 
 	// Commit records that every event up to and including pos was handled,

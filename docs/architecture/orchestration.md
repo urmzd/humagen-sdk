@@ -1061,6 +1061,8 @@ Verified against the code, and honest.
   event to the handler again. A group can split a tenant into parts
   (`Subscription.Partitions`), each with its own lease and cursor, so
   several members read one tenant at once; a run's events stay in one part.
+  The context given to `GroupStream.Recv` bounds that call alone: a member may
+  give up waiting, commit and call again, and no event is lost between.
 - **The SDK owns definitions.** orchestration refuses the definition fields it cannot
   honor (dials, skills, memory, guardrails, compaction, harness tools, MCP allow
   lists) rather than ignoring them. See [orchestration-events.md](orchestration-events.md#7-definitions).

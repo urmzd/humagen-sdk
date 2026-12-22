@@ -110,6 +110,12 @@ Additive. `bus.Subscription` gains `Partitions` and `Partition`. Zero, the value
 
 Turning parts on for a group in a running deployment: stop every member that reads the tenant whole before members read it in parts, or both handle the same events while they overlap.
 
+## A consumer group's Recv keeps an event read as its context ends
+
+`GroupStream.Recv` dropped an event it had already read when the caller's context ended before it returned. The next `Recv` went on to the event after it, and the next `Commit` moved the cursor past both, so the dropped event was never delivered again. `Recv` now returns that event, so it may return an event on a context that has just ended: check the error, not the context. An event read after the lease was lost or the stream was closed is still not delivered; the lease's next owner reads it from the committed cursor.
+
+Only a consumer that calls `Recv` again after a context of its own ended, such as one that waits with a deadline, could lose an event. `bus.Handle` and `orchestration/egress` do not.
+
 ## Fallback after a model configuration rejection
 
 Default fallback and routing policies try the next model when a model's local
