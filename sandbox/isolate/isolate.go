@@ -213,7 +213,9 @@ type Network struct {
 	// Proxy is the egress gate (package isolate/egress) the compartment
 	// reaches the outside through, as "host:port" seen from inside the
 	// instance. The compartment gets no route anywhere else; drivers that
-	// cannot enforce that return ErrUnsupported. Drivers set no proxy
+	// cannot enforce that return ErrUnsupported. The docker driver takes
+	// an IPv4 loopback address, which it carries to the same address on
+	// this machine. Drivers set no proxy
 	// variables: the gate's per-lease token is not part of the spec, so
 	// the caller adds egress.ProxyEnv to each command.
 	Proxy string

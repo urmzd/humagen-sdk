@@ -402,7 +402,7 @@ type Keeper interface {
 // Whoever adopts an instance owns it as if it had started it, so two
 // processes must not adopt the same one at once: the host decides which
 // does. An instance's own bounds stay as they were started, its lifetime
-// included. Its egress grants, which the host keeps, do not come with it.
+// included. Its egress grant is the host's to make again (egress.Config.Key).
 type Adopter interface {
 	// Adopt returns the running instance id. It fails with ErrInstanceDied
 	// when there is none.

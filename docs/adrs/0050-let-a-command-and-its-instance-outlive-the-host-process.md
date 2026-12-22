@@ -53,7 +53,8 @@ kept. Two processes that adopt one instance would each believe they own it.
 - A pod still ends at `Config.MaxLifetime`, 24 hours by default, which cannot
   be raised once it runs.
 - An egress grant lives in the gate of the process that made it, so an adopted
-  instance has none.
+  instance has none. [0051](0051-carry-an-instance-s-egress-over-the-connection-the-driver-holds.md)
+  gives it one.
 - A driver from before this decision does not know the new Leases and sweeps a
   kept pod whose owner is gone. The first release that keeps instances can lose
   them to an old peer during its own rollout.

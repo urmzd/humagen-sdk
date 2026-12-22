@@ -120,3 +120,4 @@ These decisions describe humagen's orchestration and cache boundaries. See [the 
 | [0048](adrs/0048-host-an-agent-in-other-harnesses-through-one-session-layer.md) | Host an agent in other harnesses through one session layer | Accepted |
 | [0049](adrs/0049-read-a-repository-s-agent-files-as-untrusted-bounded-context.md) | Read a repository's agent files as untrusted, bounded context | Accepted |
 | [0050](adrs/0050-let-a-command-and-its-instance-outlive-the-host-process.md) | Let a command and its instance outlive the host process | Accepted |
+| [0051](adrs/0051-carry-an-instance-s-egress-over-the-connection-the-driver-holds.md) | Carry an instance's egress over the connection the driver holds | Accepted |

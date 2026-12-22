@@ -35,7 +35,9 @@ package egress
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
@@ -152,6 +154,14 @@ type Config struct {
 	// TLSClientConfig configures the client side of gate-terminated
 	// routes, for example extra root CAs. Nil uses the system roots.
 	TLSClientConfig *tls.Config
+	// Key, when set, derives each grant's token from the grant's ID, so
+	// that a gate with the same Key, in the process that takes over an
+	// instance from this one, gives the same ID the same token and the
+	// commands already running keep their way out. Whoever holds Key can
+	// make every token: keep it as a secret of the host's, at least
+	// MinKey random bytes. Without it tokens are random, and end with
+	// the gate.
+	Key []byte
 	// OnDecision receives every decision; nil drops them. It must not
 	// block.
 	OnDecision func(Decision)
@@ -211,9 +221,9 @@ func (g *Gate) Grant(id string, p Policy) (token string, err error) {
 	if err := p.Validate(); err != nil {
 		return "", err
 	}
-	var b [32]byte
-	_, _ = rand.Read(b[:]) // never fails (crypto/rand)
-	token = hex.EncodeToString(b[:])
+	if token, err = g.token(id); err != nil {
+		return "", err
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if _, ok := g.ids[id]; ok {
@@ -222,6 +232,24 @@ func (g *Gate) Grant(id string, p Policy) (token string, err error) {
 	g.grants[token] = &grant{id: id, policy: clonePolicy(p)}
 	g.ids[id] = token
 	return token, nil
+}
+
+// MinKey is the fewest bytes a Config.Key has.
+const MinKey = 32
+
+// token is the token for the grant id.
+func (g *Gate) token(id string) (string, error) {
+	if g.cfg.Key == nil {
+		var b [32]byte
+		_, _ = rand.Read(b[:]) // never fails (crypto/rand)
+		return hex.EncodeToString(b[:]), nil
+	}
+	if len(g.cfg.Key) < MinKey {
+		return "", fmt.Errorf("egress: the key has %d bytes; want at least %d", len(g.cfg.Key), MinKey)
+	}
+	mac := hmac.New(sha256.New, g.cfg.Key)
+	_, _ = io.WriteString(mac, "sandbox egress grant\x00"+id)
+	return hex.EncodeToString(mac.Sum(nil)), nil
 }
 
 // Revoke ends a grant. Requests already being forwarded finish; tunnels
@@ -245,15 +273,18 @@ func ProxyURL(addr, token string) string {
 	return (&url.URL{Scheme: schemeHTTP, User: url.UserPassword(ProxyUser, token), Host: addr}).String()
 }
 
+// noProxy is what a sandbox reaches without the gate: itself.
+const noProxy = "localhost,127.0.0.1,::1"
+
 // ProxyEnv is the environment that sends a command's HTTP clients through
-// the gate: HTTP_PROXY and HTTPS_PROXY in both cases, and an empty
-// NO_PROXY. Add it to every isolate.Command of the lease the token was
+// the gate: HTTP_PROXY and HTTPS_PROXY in both cases, and NO_PROXY for the
+// instance's own loopback, where a command reaches a server it started. Add it to every isolate.Command of the lease the token was
 // granted to.
 func ProxyEnv(addr, token string) map[string]string {
 	u := ProxyURL(addr, token)
 	return map[string]string{
 		"HTTP_PROXY": u, "HTTPS_PROXY": u, "http_proxy": u, "https_proxy": u,
-		"NO_PROXY": "", "no_proxy": "",
+		"NO_PROXY": noProxy, "no_proxy": noProxy,
 	}
 }
 

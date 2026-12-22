@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -464,7 +465,35 @@ func TestProxyEnv(t *testing.T) {
 	if env["HTTPS_PROXY"] != "http://sandbox:tok@gate:3128" || env["http_proxy"] != env["HTTPS_PROXY"] {
 		t.Fatalf("env %v", env)
 	}
-	if v, ok := env["NO_PROXY"]; !ok || v != "" {
-		t.Fatal("NO_PROXY must be set empty, so nothing bypasses the gate")
+	// Set, so an image's own cannot name a host; only the instance itself.
+	if v := env["NO_PROXY"]; v != "localhost,127.0.0.1,::1" || env["no_proxy"] != v {
+		t.Fatalf("NO_PROXY = %q", v)
+	}
+}
+
+// Gates with one key give a grant one token, so the gate that follows this
+// one lets the same commands out; the policy is the new gate's.
+func TestAKeyedGrantOutlivesItsGate(t *testing.T) {
+	key := bytes.Repeat([]byte("k"), MinKey)
+	token := func(key []byte, id string) string {
+		t.Helper()
+		tok, err := New(Config{Key: key}).Grant(id, Policy{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	first := token(key, "i-1")
+	if token(key, "i-1") != first {
+		t.Error("the same key and ID gave another token")
+	}
+	if token(key, "i-2") == first || token(bytes.Repeat([]byte("j"), MinKey), "i-1") == first {
+		t.Error("another ID or another key gave the same token")
+	}
+	if random := token(nil, "i-1"); random == token(nil, "i-1") {
+		t.Error("without a key, two gates gave the same token")
+	}
+	if _, err := New(Config{Key: key[1:]}).Grant("i-1", Policy{}); err == nil {
+		t.Error("a short key was taken")
 	}
 }

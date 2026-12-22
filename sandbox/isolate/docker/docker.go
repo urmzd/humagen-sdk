@@ -14,6 +14,24 @@
 // The project is bind-mounted read only at /project. Files and Me reach
 // their volumes through the workload container.
 //
+// # The way out
+//
+// A compartment with a Network.Proxy has no network either. The driver runs
+// a small helper in the container, which listens on the proxy's address, an
+// IPv4 loopback one, on the container's own loopback. Each connection to it
+// travels over the helper's standard input and output, a docker exec, to
+// this process, which connects to the same address on its own machine,
+// where the egress gate listens. So the gate is the only place a container
+// can reach, by construction and with any daemon the driver can drive: no
+// interface, route or name server is there to be misconfigured. The helper
+// is a static Linux executable for amd64 and arm64, held by this package.
+// The image needs uname, mktemp, head and chmod for it. It runs as root,
+// without capabilities, from a mount only root can enter, so the workload's
+// user cannot replace it.
+//
+// The helper counts against the container's limits: a few MiB of memory, and
+// threads, for which the PIDs limit is raised.
+//
 // A spec with Connectors gets a second container that mounts none of the
 // workload's directories and shares exactly one with it: a 1 MiB tmpfs
 // Docker volume at /run/sandbox, for unix sockets. The two containers
@@ -152,12 +170,10 @@ type Config struct {
 	// IdleCommand keeps a container running between commands; empty
 	// means ["sleep", "infinity"]. The image must have it.
 	IdleCommand []string
-	// EgressNetwork is retained for source compatibility. A shared Docker
-	// network cannot enforce Network's gate-only reachability contract, so
-	// the driver refuses every spec with a proxy (ErrUnsupported).
+	// EgressNetwork is retained for source compatibility and does nothing.
 	//
-	// Deprecated: Docker proxy networking is unsupported until the driver
-	// can isolate each compartment from every peer except its egress gate.
+	// Deprecated: a container reaches its Network.Proxy over the daemon's
+	// connection and joins no network.
 	EgressNetwork string
 	// Host is the daemon to drive, passed to the CLI as --host:
 	// "tcp://sandbox.internal:2376", "ssh://user@sandbox" or
@@ -335,8 +351,13 @@ func (d *Driver) Start(ctx context.Context, spec isolate.Spec) (isolate.Instance
 	if err := spec.Validate(); err != nil {
 		return nil, err
 	}
-	if spec.Network.Proxy != "" || (spec.Connectors != nil && spec.Connectors.Network.Proxy != "") {
-		return nil, fmt.Errorf("%w: docker: proxy networking cannot enforce gate-only reachability", isolate.ErrUnsupported)
+	if err := proxyAddress(spec.Network.Proxy); err != nil {
+		return nil, err
+	}
+	if spec.Connectors != nil {
+		if err := proxyAddress(spec.Connectors.Network.Proxy); err != nil {
+			return nil, err
+		}
 	}
 	if err := d.checkDaemon(ctx, spec.Connectors != nil); err != nil {
 		return nil, err
@@ -456,6 +477,7 @@ type container struct {
 	resources   isolate.Resources
 	workDir     string
 	mounts      []string // --mount values
+	proxy       string   // its Network.Proxy
 }
 
 // runArgs is the docker run argv (after the binary) for c.
@@ -482,6 +504,9 @@ func (d *Driver) runArgs(id string, c container, labels map[string]string) []str
 	}
 	if !c.storagePin {
 		args = append(args, "--label", CompartmentLabel+"="+c.compartment.String())
+	}
+	if c.proxy != "" {
+		args = append(args, "--label", ProxyLabel+"="+c.proxy, "--tmpfs", helperMount)
 	}
 	for _, k := range sortedKeys(labels) {
 		args = append(args, "--label", k+"="+labels[k])
@@ -568,6 +593,7 @@ type instance struct {
 	meWS       workspace.Workspace
 	locals     []*workspace.Local // the project workspace, when local
 	pids       map[string]int64   // each container's PIDs limit, by name
+	tunnels    map[string]*tunnel // each container's way to its proxy, by name
 
 	mu      sync.Mutex
 	closed  bool
@@ -622,13 +648,14 @@ func (i *instance) start(ctx context.Context, spec isolate.Spec, user string) er
 		i.connectors = namePrefix + i.id + "-connectors"
 		connector = container{
 			name: i.connectors, compartment: isolate.Connectors, image: image,
-			user: i.d.userOr(c.User), resources: c.Resources, workDir: scratchDir,
-			mounts: []string{sock},
+			user: i.d.userOr(c.User), resources: withHelper(c.Resources, c.Network), workDir: scratchDir,
+			mounts: []string{sock}, proxy: c.Network.Proxy,
 		}
 	}
 	workload := container{
 		name: i.workload, compartment: isolate.Workload, image: spec.Image,
-		user: user, resources: spec.Resources, workDir: isolate.WorkDir, mounts: mounts,
+		user: user, resources: withHelper(spec.Resources, spec.Network), workDir: isolate.WorkDir, mounts: mounts,
+		proxy: spec.Network.Proxy,
 	}
 	// Docker drops a tmpfs volume's contents when its last mount is
 	// released. Keep a second, read-only mount across workload restarts.
@@ -666,6 +693,13 @@ func (i *instance) start(ctx context.Context, spec isolate.Spec, user string) er
 			return fmt.Errorf("%w: docker: connectors: %w", isolate.ErrStart, err)
 		}
 	}
+	i.connect(workload.name, workload.proxy)
+	i.connect(connector.name, connector.proxy)
+	for _, t := range i.tunnels {
+		if err := t.wait(ctx); err != nil {
+			return fmt.Errorf("%w: docker: %w", isolate.ErrStart, err)
+		}
+	}
 	i.files = execFiles{i: i, dir: isolate.WorkDir}
 	i.meWS = execFiles{i: i, dir: isolate.MeDir}
 	if i.remote {
@@ -679,6 +713,26 @@ func (i *instance) start(ctx context.Context, spec isolate.Spec, user string) er
 	i.projectWS = l
 	i.locals = append(i.locals, l)
 	return nil
+}
+
+// withHelper is r with room for the helper of a compartment with a proxy.
+func withHelper(r isolate.Resources, n isolate.Network) isolate.Resources {
+	if n.Proxy != "" {
+		r = r.WithDefaults()
+		r.PIDs += helperPIDs
+	}
+	return r
+}
+
+// connect opens the container name's way to proxy, when it has one.
+func (i *instance) connect(name, proxy string) {
+	if proxy == "" {
+		return
+	}
+	if i.tunnels == nil {
+		i.tunnels = map[string]*tunnel{}
+	}
+	i.tunnels[name] = i.d.openTunnel(name, proxy)
 }
 
 // run runs docker run with args from runArgs, which read the seccomp
@@ -817,6 +871,11 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 		// A restarted gVisor sandbox is a new kernel, without the limit.
 		if err := i.d.guestPIDs(rctx, name, i.pids[name]); err != nil && !i.isClosed() {
 			return isolate.ExitStatus{}, fmt.Errorf("isolate: docker: after ending a stopped command: %w", err)
+		}
+		if t := i.tunnels[name]; t != nil {
+			if err := t.renew(rctx); err != nil && !i.isClosed() {
+				return isolate.ExitStatus{}, fmt.Errorf("isolate: docker: after ending a stopped command: %w", err)
+			}
 		}
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 			return isolate.ExitStatus{}, fmt.Errorf("%w: after %s", isolate.ErrTimeout, timeout)
@@ -1016,6 +1075,9 @@ func (i *instance) Close(ctx context.Context) error {
 // are skipped.
 func (i *instance) destroy(ctx context.Context) error {
 	var errs []error
+	for _, t := range i.tunnels {
+		t.stop()
+	}
 	names := []string{i.workload}
 	if i.storagePin != "" {
 		names = append(names, i.storagePin)

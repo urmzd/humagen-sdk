@@ -120,7 +120,7 @@ The Docker driver shells out to the `docker` CLI, so it adds no Go dependency. `
 
 **Seccomp.** The profile is Docker's default with these removed from every allow rule, whatever capability the rule is conditioned on: `ptrace`, `process_vm_readv`/`writev` and `kcmp`; `mount`, `umount`/`umount2`, the new mount API, `pivot_root`, `unshare` and `setns`; `bpf`, `perf_event_open`, `userfaultfd`, `keyctl`, `add_key` and `request_key`; `name_to_handle_at` and `open_by_handle_at`; `kexec_*`, the module syscalls, `swapon`/`swapoff`, `reboot` and `acct`. Docker's argument filter on `personality` is kept. Anything not allowed fails with EPERM. With all capabilities dropped Docker's default already denies most of these; the profile keeps them denied if a capability is added back, and denies `ptrace`, `process_vm_*` and `name_to_handle_at`, which Docker allows without one. runc enforces it in the host kernel; runsc enforces it in gVisor's kernel when registered with `--oci-seccomp`, as CI does.
 
-**Daemon and mount checks.** Before starting an instance, the driver requires the daemon to advertise CPU, process, memory and swap limits. The registered `runsc` arguments must enable OCI seccomp and cgroups, with `--host-uds=all` for a connectors compartment. In local mount mode it verifies that the workload sees the host's read-only project directory; work and person data are daemon-created bounded volumes in both modes. On macOS the default work root is in the user cache so Docker Desktop or Colima can share it with their Linux VM. Proxy-enabled specs are rejected with `ErrUnsupported` before daemon inspection because Docker cannot enforce a gate-only route on a shared bridge. The conformance jobs cover the Docker development path through Colima on macOS and the production gVisor boundary on Linux.
+**Daemon and mount checks.** Before starting an instance, the driver requires the daemon to advertise CPU, process, memory and swap limits. The registered `runsc` arguments must enable OCI seccomp and cgroups, with `--host-uds=all` for a connectors compartment. In local mount mode it verifies that the workload sees the host's read-only project directory; work and person data are daemon-created bounded volumes in both modes. On macOS the default work root is in the user cache so Docker Desktop or Colima can share it with their Linux VM. A `Network.Proxy` that is not an IPv4 loopback address is rejected with `ErrUnsupported` before daemon inspection (see [The Egress Gate](#the-egress-gate)). The conformance jobs cover the Docker development path through Colima on macOS and the production gVisor boundary on Linux.
 
 **Under gVisor.** CI registers runsc with `runsc install -- --oci-seccomp --host-uds=all`, and production should match. `--host-uds=all` lets a unix socket one sandbox creates in the shared socket directory be connected from the other; without it each sandbox's sockets exist only in its own kernel and the compartments cannot talk. Docker's `--pids-limit` is the host cgroup's, and under gVisor it bounds the sandbox's host threads (about 35 idle, 2 more per task), not its processes: a workload reaching it starves gVisor and the instance dies. So under runsc the driver gives the host cgroup room (`4 × PIDs + 64`) and, right after each container starts or restarts, writes the PIDs limit into the sandbox's own cgroupfs (`/sys/fs/cgroup/pids/pids.max`, via `docker exec --user 0` and the image's `/bin/sh`), which gVisor enforces with EAGAIN; the workload's non-root user cannot change it. The conformance suite checks the limit by forking past it, requires fewer forks than the limit to start, and then runs more commands, so it holds under both runtimes. runsc before release 20261116 checks that limit on some forks only, so a burst of forks runs past it: at a limit of 64, 60 to 100 of the suite's 100 forks started with release 20261012 (220 runs), and exactly 60 started in each of 200 runs with release 20261116. CI pins that release, and production should run it or a later one. The memory limit is the host cgroup's alone, and it bounds gVisor's own memory with the workload's (24 to 42 MiB for an idle instance, measured with release 20261012). At the limit the host kills the whole sandbox, and `Exec` fails with `isolate.ErrInstanceDied` and the container's state.
 
@@ -128,7 +128,7 @@ Caveats: work and person data live in memory-backed Docker volumes, so their con
 
 ## The Egress Gate
 
-`isolate/egress` is an instance's only way out. It is an `http.Handler` forward proxy; the embedding program serves it where sandboxes can reach it. Each lease gets a grant: `Gate.Grant(id, policy)` returns a token, and `egress.ProxyEnv(addr, token)` is the environment (`HTTP_PROXY`, `HTTPS_PROXY`, an empty `NO_PROXY`) that sends a command's clients through the gate with it. `Revoke(id)` ends the grant when the lease is released. A request without a valid token gets 407.
+`isolate/egress` is an instance's only way out. It is an `http.Handler` forward proxy; the embedding program serves it where sandboxes can reach it. Each lease gets a grant: `Gate.Grant(id, policy)` returns a token, and `egress.ProxyEnv(addr, token)` is the environment (`HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` for the instance's own loopback) that sends a command's clients through the gate with it. `Revoke(id)` ends the grant when the lease is released. A request without a valid token gets 407.
 
 A policy is a default-deny list of rules: a host (exact, or `*.domain` for its subdomains) and its ports (80 and 443 unless listed). A request for anything else gets 403 before the gate dials anything, so no part of it leaves. The gate also refuses to dial loopback, private, link-local and carrier-grade NAT addresses, checked on the address actually dialed after name resolution, unless `Config.AllowNonPublic` is set.
 
@@ -143,10 +143,19 @@ Credential injection: a rule's `Inject` names a header, the placeholder the sand
 The third row is how a sandbox reaches an HTTPS API with a credential it never holds. `CONNECT` to a route is refused, since nothing could be injected. A resolver error fails the request with 502 before anything is sent. The proxy token (`Proxy-Authorization`) is never forwarded. Every decision goes to `Config.OnDecision` for an audit log, without credentials.
 
 An isolate driver may expose the gate only when it can make that endpoint the
-compartment's sole network route. The Docker driver cannot enforce that rule on
-a shared bridge, so it returns `ErrUnsupported` for every `Network.Proxy` spec
-before contacting the daemon. `Config.EgressNetwork` is retained only for source
-compatibility and does not enable Docker proxy networking.
+compartment's sole way out. The Docker driver does it without a network:
+containers keep `--network none`, and a helper in each listens on the
+container's loopback at `Network.Proxy`, an IPv4 loopback address. Its
+connections travel over a `docker exec` to the host process, which connects them
+to the same address on its own machine, where the gate listens
+([ADR 0051](../adrs/0051-carry-an-instance-s-egress-over-the-connection-the-driver-holds.md)).
+So nothing listens on a remote daemon's machine and it needs no route to the
+host. `Config.EgressNetwork` does nothing. The Kubernetes driver returns
+`ErrUnsupported` for every `Network.Proxy`.
+
+With `Config.Key`, a grant's token is derived from its ID. A gate with the same
+key in the next host process gives an adopted instance the same token, so
+commands that already run there keep their way out.
 
 Caveats: the token is in the sandbox's environment, so code there can read it; it is worth that lease's allowlist and injections to anyone on the gate's network until revoked. A response can carry an injected credential back if the upstream echoes it.
 
