@@ -1,5 +1,23 @@
 # Changelog
 
+<!-- sr:release 0.88.0 -->
+## 0.88.0 (2026-12-22)
+
+### Features
+
+- **sandbox**: let a command and its instance outlive the host process (#302) ([ee439aa](https://github.com/urmzd/humagen-sdk/commit/ee439aa355d9c311028c18ece60fe2229f2c300c))
+
+### Misc
+
+- update SDK prerequisites and cross-repository guides (#301) ([66b05b9](https://github.com/urmzd/humagen-sdk/commit/66b05b9d320680228bb424d6f708688ddf00d75b))
+- **deps**: bump google.golang.org/genai from 1.80.0 to 1.84.0 (#299) ([0b161a1](https://github.com/urmzd/humagen-sdk/commit/0b161a1fc557b84fdabbe5cd5a3f0b2312d39282))
+- **stress**: read tool results through ModelMessages.All (#300) ([7dd81c4](https://github.com/urmzd/humagen-sdk/commit/7dd81c4807becc7b8ba59be70b4f5fb24f5663a2))
+- **deps**: bump github.com/modelcontextprotocol/go-sdk (#296) ([e1df450](https://github.com/urmzd/humagen-sdk/commit/e1df450a7427a2c3a42f4fb546b628e05188dbf5))
+- **deps**: bump cloud.google.com/go/auth from 0.24.5 to 0.24.8 (#298) ([177d14b](https://github.com/urmzd/humagen-sdk/commit/177d14b3338e68702193e708ca148465ed47c052))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.87.0...v0.88.0)
+
+
 <!-- sr:release 0.87.0 -->
 ## 0.87.0 (2026-12-17)
 
