@@ -10,7 +10,7 @@ Start with one tool call. A local emulator runs the example without an API key.
 
 ## Run the example
 
-Install Go 1.26.11 or newer. Clone the repository and run the offline example.
+Install Go 1.26.12 or newer. Clone the repository and run the offline example.
 
 ```sh
 git clone https://github.com/urmzd/humagen-sdk.git

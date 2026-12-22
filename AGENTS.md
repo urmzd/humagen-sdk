@@ -128,7 +128,7 @@ fsrc run sandbox/README.md                 # re-embed examples/sandbox
 
 ## Commit Convention
 
-Angular conventional commits enforced by gitit:
+The `conventional-pre-commit` hook in [the pre-commit configuration](.pre-commit-config.yaml) checks Conventional Commits at the `commit-msg` stage.
 
 - `feat:` new feature
 - `fix:` bug fix
