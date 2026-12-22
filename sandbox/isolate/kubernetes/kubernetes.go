@@ -64,6 +64,12 @@
 // the Lease, so peers never mistake a live owner for a dead one. Each pod
 // also ends on its own after Config.MaxLifetime (activeDeadlineSeconds).
 //
+// An instance's Keep gives it a Lease of its own, and Sweep leaves its pod
+// until that Lease runs out, whoever its owner is; Adopt takes it up in
+// another process. A driver from before Keep does not know those Leases and
+// removes such a pod once its owner is gone, so upgrade every process that
+// shares the namespace before relying on it.
+//
 // Orthogonality boundary: this package owns pods and their owner Leases in
 // one namespace; it knows nothing about pools or runs.
 package kubernetes
@@ -418,11 +424,7 @@ func (d *Driver) Start(ctx context.Context, spec isolate.Spec) (isolate.Instance
 	if err := d.checkNetwork(ctx, want.Metadata.Labels); err != nil {
 		return nil, err
 	}
-	inst := &instance{d: d, id: id, pod: want.Metadata.Name}
-	inst.life, inst.end = context.WithCancel(context.Background()) //nolint:gosec // G118: kept on the instance and called by Close
-	inst.files = execFiles{i: inst, container: workloadContainer, dir: isolate.WorkDir}
-	inst.me = execFiles{i: inst, container: workloadContainer, dir: isolate.MeDir}
-	inst.project = execFiles{i: inst, container: projectContainer, dir: isolate.ProjectDir}
+	inst := d.instance(id)
 
 	d.live.Store(inst.pod, struct{}{})
 	got, err := d.create(ctx, want)
@@ -439,6 +441,16 @@ func (d *Driver) Start(ctx context.Context, spec isolate.Spec) (isolate.Instance
 		return nil, err
 	}
 	return inst, nil
+}
+
+// instance is the instance id, whose pod is there or about to be.
+func (d *Driver) instance(id string) *instance {
+	inst := &instance{d: d, id: id, pod: namePrefix + id}
+	inst.life, inst.end = context.WithCancel(context.Background()) //nolint:gosec // G118: kept on the instance and called by Close
+	inst.files = execFiles{i: inst, container: workloadContainer, dir: isolate.WorkDir}
+	inst.me = execFiles{i: inst, container: workloadContainer, dir: isolate.MeDir}
+	inst.project = execFiles{i: inst, container: projectContainer, dir: isolate.ProjectDir}
+	return inst
 }
 
 // Check says why Start would refuse now, without starting anything: Run is
@@ -783,8 +795,10 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 		return isolate.ExitStatus{}, isolate.ErrClosed
 	}
 	if runCtx.Err() != nil {
-		if kerr := i.kill(ctx); kerr != nil && !i.isClosed() {
-			return isolate.ExitStatus{}, fmt.Errorf("isolate: kubernetes: ending a stopped command: %w", kerr)
+		if !c.Detached {
+			if kerr := i.kill(ctx); kerr != nil && !i.isClosed() {
+				return isolate.ExitStatus{}, fmt.Errorf("isolate: kubernetes: ending a stopped command: %w", kerr)
+			}
 		}
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 			return isolate.ExitStatus{}, fmt.Errorf("%w: after %s", isolate.ErrTimeout, timeout)
@@ -903,6 +917,9 @@ func (i *instance) Close(ctx context.Context) error {
 		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		defer cancel()
 		if err := i.d.api.deletePod(dctx, i.pod); err != nil {
+			i.err = fmt.Errorf("isolate: kubernetes: close %s: %w", i.id, err)
+		}
+		if err := i.d.api.deleteLease(dctx, keptPrefix+i.id); err != nil && !isNotFound(err) && i.err == nil {
 			i.err = fmt.Errorf("isolate: kubernetes: close %s: %w", i.id, err)
 		}
 		i.d.live.Delete(i.pod)

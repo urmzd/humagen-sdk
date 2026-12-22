@@ -37,3 +37,6 @@ func signal(pgid int, sig syscall.Signal) error {
 	}
 	return nil
 }
+
+// Kill ends every process of the group pgid at once.
+func Kill(pgid int) error { return signal(pgid, syscall.SIGKILL) }

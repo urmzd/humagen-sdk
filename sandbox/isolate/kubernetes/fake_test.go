@@ -367,6 +367,9 @@ func (fc *fakeCluster) leaseItem(w http.ResponseWriter, r *http.Request, name st
 		if patch.Spec.RenewTime != nil {
 			l.Spec.RenewTime = patch.Spec.RenewTime
 		}
+		if patch.Spec.LeaseDurationSeconds != nil {
+			l.Spec.LeaseDurationSeconds = patch.Spec.LeaseDurationSeconds
+		}
 		if patch.Spec.HolderIdentity != nil {
 			l.Spec.HolderIdentity = patch.Spec.HolderIdentity
 		}

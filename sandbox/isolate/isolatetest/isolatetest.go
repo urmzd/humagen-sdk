@@ -58,6 +58,8 @@ func Run(t *testing.T, d isolate.Driver, opts Options) {
 	t.Run("TimeoutEndsTheCommand", s.timeout)
 	t.Run("ConcurrentExec", s.concurrent)
 	t.Run("Close", s.close)
+	t.Run("Spawn", s.spawn)
+	t.Run("Adopt", s.adopt)
 	t.Run("RejectsInvalid", s.rejectsInvalid)
 	t.Run("Compartments", s.compartments)
 	if opts.Isolated {
@@ -281,6 +283,180 @@ func (s suite) concurrent(t *testing.T) {
 	close(errs)
 	for err := range errs {
 		t.Error(err)
+	}
+}
+
+// follow reads a process to its end.
+func follow(t *testing.T, p *isolate.Process, from int64) (string, int64, isolate.ExitStatus, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	var out bytes.Buffer
+	st, at, err := p.Follow(ctx, from, &out)
+	return out.String(), at, st, err
+}
+
+func (s suite) spawnIn(t *testing.T, inst isolate.Execer, script string) *isolate.Process {
+	t.Helper()
+	p, err := isolate.Spawn(context.Background(), inst, isolate.NewProcessID(),
+		isolate.Command{Argv: []string{"/bin/sh", "-c", script}, Env: s.o.Env})
+	if err != nil {
+		t.Fatalf("spawn %q: %v", script, err)
+	}
+	return p
+}
+
+// spawn holds a spawned process to what isolate.Process promises.
+func (s suite) spawn(t *testing.T) {
+	inst := s.start(t, isolate.Spec{})
+	t.Run("OutputAndCode", func(t *testing.T) {
+		p := s.spawnIn(t, inst, "echo out; echo err >&2; pwd | sed 's,.*/,,'; exit 7")
+		out, _, st, err := follow(t, p, 0)
+		if err != nil || st.Code != 7 || out != "out\nerr\nwork\n" {
+			t.Fatalf("out %q, exit %d, err %v", out, st.Code, err)
+		}
+		if err := p.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, st, err := follow(t, p, 0); err != nil || st.Code != 7 {
+			t.Fatalf("after a late stop: exit %d, err %v", st.Code, err)
+		}
+	})
+	t.Run("OutlivesWhoFollowsIt", func(t *testing.T) {
+		p := s.spawnIn(t, inst, "echo one; while [ ! -f go ]; do sleep 1; done; echo two")
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		var first bytes.Buffer
+		_, at, err := p.Follow(ctx, 0, &first)
+		cancel()
+		if err == nil || first.String() != "one\n" || at != 4 {
+			t.Fatalf("followed %q to %d, err %v", first.String(), at, err)
+		}
+		again, err := isolate.ProcessOf(inst, p.ID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o, err := again.Poll(context.Background(), at, 0); err != nil || o.State != isolate.ProcessRunning || len(o.Data) != 0 {
+			t.Fatalf("poll: %+v, %v", o, err)
+		}
+		must(t, s.sh(inst, "touch go"), "touch go")
+		if out, _, st, err := follow(t, again, at); err != nil || st.Code != 0 || out != "two\n" {
+			t.Fatalf("resumed: %q, exit %d, err %v", out, st.Code, err)
+		}
+	})
+	t.Run("StopEndsOnlyIt", func(t *testing.T) {
+		other := s.spawnIn(t, inst, "while [ ! -f done ]; do sleep 1; done; echo still here")
+		p := s.spawnIn(t, inst, "(while :; do sleep 1; echo tick >>ticks; done) & wait")
+		if err := p.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := follow(t, p, 0); !errors.Is(err, isolate.ErrProcessStopped) {
+			t.Fatalf("err = %v, want ErrProcessStopped", err)
+		}
+		before := must(t, s.sh(inst, "cat ticks 2>/dev/null | wc -l; touch done"), "ticks").stdout
+		if out, _, st, err := follow(t, other, 0); err != nil || st.Code != 0 || out != "still here\n" {
+			t.Fatalf("the other process: %q, exit %d, err %v", out, st.Code, err)
+		}
+		time.Sleep(1500 * time.Millisecond)
+		if after := must(t, s.sh(inst, "cat ticks 2>/dev/null | wc -l"), "ticks").stdout; after != before {
+			t.Fatalf("a stopped process's child ran on: %s then %s ticks", before, after)
+		}
+	})
+	t.Run("AChildThatStaysDoesNotHoldItsEnd", func(t *testing.T) {
+		p := s.spawnIn(t, inst, "(while :; do echo noise; sleep 1; done) & echo main; exit 3")
+		began := time.Now()
+		out, _, st, err := follow(t, p, 0)
+		if err != nil || st.Code != 3 || !strings.Contains(out, "main") || time.Since(began) > 30*time.Second {
+			t.Fatalf("out %q, exit %d, err %v after %s", out, st.Code, err, time.Since(began))
+		}
+		_ = p.Stop(context.Background())
+	})
+	t.Run("KeepsTheEndOfLongOutput", func(t *testing.T) {
+		p := s.spawnIn(t, inst, "dd if=/dev/zero bs=4096 count=12000 2>/dev/null; echo the end")
+		var o isolate.Output
+		for began := time.Now(); !o.Ended(); {
+			var err error
+			if o, err = p.Poll(context.Background(), 1<<40, time.Second); err != nil || time.Since(began) > time.Minute {
+				t.Fatalf("%+v, %v", o, err)
+			}
+		}
+		const total = 12000*4096 + int64(len("the end\n"))
+		out, at, _, err := follow(t, p, 0)
+		if err != nil || at != total || !strings.HasSuffix(out, "the end\n") || int64(len(out)) >= total || len(out) > 40<<20 {
+			t.Fatalf("read %d bytes to %d of %d, err %v", len(out), at, total, err)
+		}
+	})
+	t.Run("Refuses", func(t *testing.T) {
+		p := s.spawnIn(t, inst, "true")
+		ctx, sh := context.Background(), []string{"/bin/sh", "-c", "true"}
+		if _, err := isolate.Spawn(ctx, inst, p.ID(), isolate.Command{Argv: sh, Env: s.o.Env}); !errors.Is(err, isolate.ErrInvalidCommand) {
+			t.Fatalf("an ID used twice: %v", err)
+		}
+		if _, err := isolate.Spawn(ctx, inst, "../x", isolate.Command{Argv: sh}); !errors.Is(err, isolate.ErrInvalidCommand) {
+			t.Fatalf("a path for an ID: %v", err)
+		}
+		none, err := isolate.ProcessOf(inst, "p-none")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := none.Poll(ctx, 0, 0); !errors.Is(err, isolate.ErrNoProcess) {
+			t.Fatalf("no such process: %v", err)
+		}
+		if out, _, st, err := follow(t, s.mustSpawn(t, inst, "no-such-program"), 0); err != nil || st.Code != 127 {
+			t.Fatalf("no such program: %q, exit %d, err %v", out, st.Code, err)
+		}
+	})
+}
+
+func (s suite) mustSpawn(t *testing.T, inst isolate.Execer, argv ...string) *isolate.Process {
+	t.Helper()
+	p, err := isolate.Spawn(context.Background(), inst, isolate.NewProcessID(), isolate.Command{Argv: argv, Env: s.o.Env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// adopt takes up an instance as another process of the host would, without
+// closing the first holder's.
+func (s suite) adopt(t *testing.T) {
+	a, ok := s.d.(isolate.Adopter)
+	if !ok {
+		t.Skip("the driver does not adopt instances")
+	}
+	ctx := context.Background()
+	inst := s.start(t, isolate.Spec{})
+	if err := inst.(isolate.Keeper).Keep(ctx, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	p := s.spawnIn(t, inst, "echo before; while [ ! -f go ]; do sleep 1; done; echo after >made; echo after")
+	again, err := a.Adopt(ctx, inst.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ID() != inst.ID() {
+		t.Fatalf("adopted %s, want %s", again.ID(), inst.ID())
+	}
+	if err := again.Files().Write(ctx, "go", strings.NewReader("")); err != nil {
+		t.Fatal(err)
+	}
+	q, err := isolate.ProcessOf(again, p.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, _, st, err := follow(t, q, 0); err != nil || st.Code != 0 || out != "before\nafter\n" {
+		t.Fatalf("adopted process: %q, exit %d, err %v", out, st.Code, err)
+	}
+	if got := readKey(t, again.Files(), "made"); got != "after\n" {
+		t.Fatalf("made = %q", got)
+	}
+	if err := again.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Adopt(ctx, inst.ID()); !errors.Is(err, isolate.ErrInstanceDied) {
+		t.Fatalf("adopting a closed instance: %v", err)
+	}
+	if _, err := a.Adopt(ctx, "../../etc"); !errors.Is(err, isolate.ErrInvalidSpec) {
+		t.Fatalf("adopting a bad ID: %v", err)
 	}
 }
 

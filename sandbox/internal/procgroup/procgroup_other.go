@@ -10,3 +10,6 @@ import (
 // Configure leaves cmd as exec configures it: without process groups only
 // the started process is ended on cancellation.
 func Configure(cmd *exec.Cmd, grace time.Duration) {}
+
+// Kill does nothing: there are no process groups here.
+func Kill(int) error { return nil }

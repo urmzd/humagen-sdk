@@ -130,6 +130,10 @@ type Command struct {
 	Timeout time.Duration
 	// In is the compartment the command runs in.
 	In Compartment
+	// Detached leaves the instance's processes alone when the command times
+	// out or ctx ends. Without it a driver may end all of them to end this
+	// one.
+	Detached bool
 }
 
 // Stdio connects a command's standard streams. Nil Stdin reads as empty;
