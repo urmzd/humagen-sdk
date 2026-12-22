@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.88.1 -->
+## 0.88.1 (2026-12-22)
+
+### Bug Fixes
+
+- **bus**: keep an event a group read as the caller's context ends (#303) ([c7b1f9f](https://github.com/urmzd/humagen-sdk/commit/c7b1f9ff4899a640415cda9483c87cb6c3b88087))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.88.0...v0.88.1)
+
+
 <!-- sr:release 0.88.0 -->
 ## 0.88.0 (2026-12-22)
 
