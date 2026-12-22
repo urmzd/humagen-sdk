@@ -25,6 +25,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -71,6 +73,43 @@ func (d Driver) Start(_ context.Context, spec isolate.Spec) (isolate.Instance, e
 	}
 	fmt.Fprintf(log, "sandbox: isolate/local: instance %s is NOT isolated: its commands run as host processes with this program's privileges\n", id)
 	return inst, nil
+}
+
+var (
+	_ isolate.Adopter = Driver{}
+	_ isolate.Keeper  = (*instance)(nil)
+)
+
+// Adopt implements isolate.Adopter: it opens the directory another process
+// left. An adopted instance has no connectors compartment.
+func (d Driver) Adopt(_ context.Context, id string) (isolate.Instance, error) {
+	if !isolate.ValidID(id) {
+		return nil, fmt.Errorf("%w: instance ID %q", isolate.ErrInvalidSpec, id)
+	}
+	dir := d.Dir
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	found, err := filepath.Glob(filepath.Join(dir, "sandbox-"+id+"-*"))
+	if err != nil || len(found) != 1 {
+		return nil, fmt.Errorf("%w: local: the instance directory is gone", isolate.ErrInstanceDied)
+	}
+	inst := &instance{id: id, root: found[0], done: make(chan struct{})}
+	if err := inst.layout(); err != nil {
+		_ = closeAll(inst.files, inst.project, inst.me)
+		return nil, fmt.Errorf("isolate: local: adopt %s: %w", id, err)
+	}
+	return inst, nil
+}
+
+// Keep implements isolate.Keeper: nothing but Close removes an instance.
+func (i *instance) Keep(context.Context, time.Duration) error {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.closed {
+		return isolate.ErrClosed
+	}
+	return nil
 }
 
 type instance struct {
@@ -199,12 +238,28 @@ func (i *instance) Close(context.Context) error {
 		i.mu.Unlock()
 		close(i.done)
 		i.running.Wait()
+		i.endSpawned()
 		i.err = errors.Join(closeAll(i.files, i.project, i.me), os.RemoveAll(i.root))
 		if i.err != nil {
 			i.err = fmt.Errorf("isolate: local: close %s: %w", i.id, i.err)
 		}
 	})
 	return i.err
+}
+
+// endSpawned ends the processes isolate.Spawn started here: each leads the
+// session, and so the group, its record names.
+func (i *instance) endSpawned() {
+	records, _ := filepath.Glob(filepath.Join(i.root, "tmp", ".spawn", "*", "pid"))
+	for _, f := range records {
+		raw, err := os.ReadFile(f) //nolint:gosec // under the instance's own directory
+		if err != nil {
+			continue
+		}
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 1 {
+			_ = procgroup.Kill(pid)
+		}
+	}
 }
 
 // closeAll closes the workspaces that were opened.

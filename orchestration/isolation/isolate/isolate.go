@@ -23,6 +23,7 @@ import (
 	"maps"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/urmzd/humagen-sdk/sandbox/isolate"
 	"github.com/urmzd/humagen-sdk/sandbox/isolate/egress"
@@ -146,6 +147,39 @@ func (l *Leaser) Lease(ctx context.Context, req isolation.Request) (isolation.In
 	return inst, nil
 }
 
+// Adopt takes up an instance another process leased and left without closing
+// it, by its ID. The caller owns it from then on; the host sees to it that
+// one process does. An adopted instance has no egress grant: the gate that
+// held it was the first process's. It fails with sandbox's ErrInstanceDied
+// when the instance is gone, and ErrUnsupported when the driver cannot adopt.
+func (l *Leaser) Adopt(ctx context.Context, id string) (isolation.Instance, error) {
+	lease, err := l.pool.Adopt(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &instance{lease: lease}, nil
+}
+
+// Keeper is an isolation.Instance that can outlive this process: see
+// sandbox's isolate.Keeper. Every instance of a Leaser is one, and Keep
+// fails with sandbox's ErrUnsupported where the driver cannot.
+type Keeper = isolate.Keeper
+
+// Execer is inst as sandbox's isolate.Spawn and isolate.ProcessOf take it.
+func Execer(inst isolation.Instance) isolate.Execer { return execer{inst} }
+
+type execer struct{ inst isolation.Instance }
+
+func (e execer) Exec(ctx context.Context, c isolate.Command, s isolate.Stdio) (isolate.ExitStatus, error) {
+	in := isolation.Workload
+	if c.In == isolate.Connectors {
+		in = isolation.Connectors
+	}
+	st, err := e.inst.Exec(ctx, isolation.Command{Argv: c.Argv, Env: c.Env, Dir: c.Dir, Timeout: c.Timeout, In: in, Detached: c.Detached},
+		isolation.Stdio{Stdin: s.Stdin, Stdout: s.Stdout, Stderr: s.Stderr})
+	return isolate.ExitStatus{Code: st.Code}, err
+}
+
 // Warm starts keeping instances warm for req's spec (its image and whether
 // it has connectors) before any run leases one, so the first run of a new
 // image does not wait for a start. It validates the spec; the starts happen
@@ -196,6 +230,9 @@ func (i *instance) Files() workspace.Workspace   { return i.lease.Files() }
 func (i *instance) Project() workspace.Workspace { return i.lease.Project() }
 func (i *instance) Me() workspace.Workspace      { return i.lease.Me() }
 
+// Keep implements Keeper, when the driver's instances can be kept.
+func (i *instance) Keep(ctx context.Context, d time.Duration) error { return i.lease.Keep(ctx, d) }
+
 // Close revokes the egress grant, then releases the lease.
 func (i *instance) Close(ctx context.Context) error {
 	if i.revoke != nil {
@@ -220,7 +257,7 @@ func (i *instance) Exec(ctx context.Context, c isolation.Command, s isolation.St
 		}
 		maps.Copy(env, i.env)
 	}
-	st, err := i.lease.Exec(ctx, isolate.Command{Argv: c.Argv, Env: env, Dir: c.Dir, Timeout: c.Timeout, In: in},
+	st, err := i.lease.Exec(ctx, isolate.Command{Argv: c.Argv, Env: env, Dir: c.Dir, Timeout: c.Timeout, In: in, Detached: c.Detached},
 		isolate.Stdio{Stdin: s.Stdin, Stdout: s.Stdout, Stderr: s.Stderr})
 	return isolation.ExitStatus{Code: st.Code}, err
 }

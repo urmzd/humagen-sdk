@@ -429,6 +429,73 @@ func TestSweepRemovesWhatNoLiveProcessHolds(t *testing.T) {
 	}
 }
 
+// A kept instance outlives its owner until its Lease runs out, and the
+// process that adopts it owns it.
+func TestAKeptInstanceOutlivesItsOwner(t *testing.T) {
+	ctx := context.Background()
+	fc := newFakeCluster(t)
+	// Long enough that the first does not renew again during the test.
+	first := newTestDriver(t, fc, func(c *Config) { c.LeaseDuration = 10 * time.Minute })
+	var ids []string
+	for _, keep := range []time.Duration{time.Hour, time.Second, 0} {
+		inst, err := first.Start(ctx, isolate.Spec{Image: "host"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if keep > 0 {
+			if err := inst.(isolate.Keeper).Keep(ctx, keep); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ids = append(ids, inst.ID())
+	}
+	// The first process is gone: its Lease ran out, and so did the second
+	// instance's, however old the pods are.
+	fc.mu.Lock()
+	past := time.Now().Add(-time.Hour).UTC()
+	for name, l := range fc.leases {
+		if name != keptPrefix+ids[0] {
+			at := past.Format(microTime)
+			l.Spec.RenewTime = &at
+		}
+	}
+	for _, p := range fc.pods {
+		p.obj.Metadata.CreationTimestamp = past.Format(time.RFC3339)
+	}
+	fc.mu.Unlock()
+	next := newTestDriver(t, fc, func(c *Config) { c.LeaseDuration, c.Owner = 10*time.Minute, "server-1" })
+	// Its Run sweeps too, so which of the two removed a pod is not known.
+	if _, err := next.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := fc.podNames(); len(got) != 1 || got[0] != namePrefix+ids[0] {
+		t.Fatalf("pods left: %v", got)
+	}
+	if _, err := next.Adopt(ctx, ids[1]); !errors.Is(err, isolate.ErrInstanceDied) {
+		t.Fatalf("adopting a swept instance: %v", err)
+	}
+	inst, err := next.Adopt(ctx, ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inst.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := next.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	for name := range fc.leases {
+		if strings.HasPrefix(name, keptPrefix) {
+			t.Errorf("Lease %s is left", name)
+		}
+	}
+	if len(fc.pods) != 0 {
+		t.Errorf("%d pods are left", len(fc.pods))
+	}
+}
+
 // The wrapper carries every byte of a variable through standard input and
 // still hands the rest of the input to the command.
 func TestWrapperCarriesTheEnvironment(t *testing.T) {

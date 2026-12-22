@@ -38,6 +38,13 @@
 // user can only read it. The image needs sh, cat, mkdir, dirname, rm, find
 // and stat (busybox has them all).
 //
+// # Outliving the process
+//
+// Nothing in this package removes a container but its instance's Close, so
+// an instance left without one stays on the daemon's machine. Adopt takes
+// it up again by its ID. A host that leaves instances on purpose records
+// their IDs and closes each when it is done with it.
+//
 // Orthogonality boundary: this package owns containers, their volumes and
 // one host directory per instance; it knows nothing about pools or runs.
 package docker
@@ -100,6 +107,7 @@ const (
 
 const (
 	namePrefix  = "sandbox-"
+	scratchDir  = "/tmp"
 	socketBytes = 1 << 20
 	// cleanupTimeout bounds the restart after a timed-out command.
 	cleanupTimeout = 30 * time.Second
@@ -614,7 +622,7 @@ func (i *instance) start(ctx context.Context, spec isolate.Spec, user string) er
 		i.connectors = namePrefix + i.id + "-connectors"
 		connector = container{
 			name: i.connectors, compartment: isolate.Connectors, image: image,
-			user: i.d.userOr(c.User), resources: c.Resources, workDir: "/tmp",
+			user: i.d.userOr(c.User), resources: c.Resources, workDir: scratchDir,
 			mounts: []string{sock},
 		}
 	}
@@ -628,7 +636,7 @@ func (i *instance) start(ctx context.Context, spec isolate.Spec, user string) er
 	storage := container{
 		name: i.storagePin, storagePin: true, image: spec.Image, user: user,
 		resources: isolate.Resources{MemoryBytes: 96 << 20, DiskBytes: 1 << 20, CPUMillis: 100, PIDs: 16},
-		workDir:   "/tmp",
+		workDir:   scratchDir,
 		mounts:    []string{volumeMounts[0] + ",readonly", volumeMounts[1] + ",readonly"},
 	}
 	if err := i.d.run(ctx, i.d.runArgs(i.id, storage, nil)); err != nil {
@@ -752,7 +760,7 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 		if i.connectors == "" {
 			return isolate.ExitStatus{}, fmt.Errorf("%w: the instance has no connectors compartment", isolate.ErrInvalidCommand)
 		}
-		name, dir = i.connectors, "/tmp"
+		name, dir = i.connectors, scratchDir
 	}
 	i.mu.Lock()
 	if i.closed {
@@ -792,6 +800,12 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	runErr := cmd.Run()
 	if i.isClosed() {
 		return isolate.ExitStatus{}, isolate.ErrClosed
+	}
+	if runCtx.Err() != nil && c.Detached {
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			return isolate.ExitStatus{}, fmt.Errorf("%w: after %s", isolate.ErrTimeout, timeout)
+		}
+		return isolate.ExitStatus{}, fmt.Errorf("isolate: docker: %w", ctx.Err())
 	}
 	if runCtx.Err() != nil {
 		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)

@@ -194,6 +194,31 @@ func (p *Pool) Lease(ctx context.Context, spec Spec) (*Lease, error) {
 	}
 }
 
+// Adopt takes up the instance id, which another process of the host leased
+// and left without closing, as a lease of this pool. It counts against Max
+// but does not wait for room: the instance is already there. It fails with
+// ErrUnsupported when the driver is not an Adopter.
+func (p *Pool) Adopt(ctx context.Context, id string) (*Lease, error) {
+	a, ok := p.driver.(Adopter)
+	if !ok {
+		return nil, fmt.Errorf("%w: adopting an instance", ErrUnsupported)
+	}
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, ErrClosed
+	}
+	p.live++
+	p.leased++
+	p.mu.Unlock()
+	inst, err := a.Adopt(ctx, id)
+	if err != nil {
+		p.release()
+		return nil, err
+	}
+	return &Lease{Instance: inst, pool: p}, nil
+}
+
 // specLocked returns the pool's entry for spec, adding it on first sight.
 func (p *Pool) specLocked(spec Spec) *poolSpec {
 	key := spec.Key()
@@ -356,7 +381,10 @@ type Lease struct {
 	err  error
 }
 
-var _ Instance = (*Lease)(nil)
+var (
+	_ Instance = (*Lease)(nil)
+	_ Keeper   = (*Lease)(nil)
+)
 
 // Release destroys the instance and frees its slot. Calling it again
 // returns the first result.
@@ -366,6 +394,15 @@ func (l *Lease) Release(ctx context.Context) error {
 		l.pool.release()
 	})
 	return l.err
+}
+
+// Keep implements Keeper, when the driver's instances do.
+func (l *Lease) Keep(ctx context.Context, d time.Duration) error {
+	k, ok := l.Instance.(Keeper)
+	if !ok {
+		return fmt.Errorf("%w: keeping an instance", ErrUnsupported)
+	}
+	return k.Keep(ctx, d)
 }
 
 // Close implements Instance; it is Release.

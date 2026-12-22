@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -107,7 +108,9 @@ func expired(l lease, now time.Time) bool {
 //   - pods whose owner's Lease is missing or expired, once they are older
 //     than twice the Lease duration.
 //
-// It also deletes owner Leases that expired and hold no pod.
+// A pod its instance's Keep still covers is left alone unless it has ended.
+// Sweep also deletes the Leases, of owners and of kept instances, that
+// expired and hold no pod.
 func (d *Driver) Sweep(ctx context.Context) (int, error) {
 	selector := DriverLabel + "=" + driverValue
 	pods, err := d.api.listPods(ctx, selector)
@@ -120,12 +123,18 @@ func (d *Driver) Sweep(ctx context.Context) (int, error) {
 	}
 	now := time.Now()
 	byOwner := map[string]lease{}
+	kept := map[string]lease{} // by pod name
 	for _, l := range leases {
+		if id, ok := strings.CutPrefix(l.Metadata.Name, keptPrefix); ok {
+			kept[namePrefix+id] = l
+			continue
+		}
 		if l.Spec.HolderIdentity != nil {
 			byOwner[*l.Spec.HolderIdentity] = l
 		}
 	}
 	held := map[string]bool{}
+	present := map[string]bool{} // pods left standing
 	removed := 0
 	var errs []error
 	for _, p := range pods {
@@ -137,6 +146,7 @@ func (d *Driver) Sweep(ctx context.Context) (int, error) {
 		switch {
 		case ended(&p):
 			why = "ended"
+		case d.keeps(kept[p.Metadata.Name], now):
 		case owner == d.cfg.Owner:
 			if _, ok := d.live.Load(p.Metadata.Name); !ok {
 				why = "left by an earlier process of this owner"
@@ -153,6 +163,7 @@ func (d *Driver) Sweep(ctx context.Context) (int, error) {
 		}
 		if why == "" {
 			held[owner] = true
+			present[p.Metadata.Name] = true
 			continue
 		}
 		if err := d.api.deletePod(ctx, p.Metadata.Name); err != nil {
@@ -164,6 +175,13 @@ func (d *Driver) Sweep(ctx context.Context) (int, error) {
 	for owner, l := range byOwner {
 		if owner != d.cfg.Owner && !held[owner] && expired(l, now) {
 			if err := d.api.deleteLease(ctx, l.Metadata.Name); err != nil {
+				errs = append(errs, fmt.Errorf("delete lease %s: %w", l.Metadata.Name, err))
+			}
+		}
+	}
+	for name, l := range kept {
+		if !present[name] && !d.keeps(l, now) {
+			if err := d.api.deleteLease(ctx, l.Metadata.Name); err != nil && !isNotFound(err) {
 				errs = append(errs, fmt.Errorf("delete lease %s: %w", l.Metadata.Name, err))
 			}
 		}

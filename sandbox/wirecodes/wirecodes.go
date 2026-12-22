@@ -35,6 +35,9 @@ func init() {
 
 		"sandbox.isolate.closed":          isolate.ErrClosed,
 		"sandbox.isolate.instance_died":   isolate.ErrInstanceDied,
+		"sandbox.isolate.no_process":      isolate.ErrNoProcess,
+		"sandbox.isolate.process_lost":    isolate.ErrProcessLost,
+		"sandbox.isolate.process_stopped": isolate.ErrProcessStopped,
 		"sandbox.isolate.invalid_command": isolate.ErrInvalidCommand,
 		"sandbox.isolate.invalid_spec":    isolate.ErrInvalidSpec,
 		"sandbox.isolate.start":           isolate.ErrStart,

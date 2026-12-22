@@ -374,6 +374,12 @@ type Command struct {
 	Timeout time.Duration
 	// In is the compartment the command runs in.
 	In Compartment
+	// Detached leaves the instance's processes alone when the command
+	// times out or ctx ends: the driver stops waiting for it and it may run
+	// on. Without it a driver may end every process of the compartment to
+	// end this one. Spawn and Process use it for commands that end by
+	// themselves.
+	Detached bool
 }
 
 // Validate reports whether c is well formed.
