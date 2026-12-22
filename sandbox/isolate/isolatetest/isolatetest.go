@@ -372,15 +372,14 @@ func (s suite) spawn(t *testing.T) {
 	})
 	t.Run("KeepsTheEndOfLongOutput", func(t *testing.T) {
 		p := s.spawnIn(t, inst, "dd if=/dev/zero bs=4096 count=12000 2>/dev/null; echo the end")
-		var o isolate.Output
-		for began := time.Now(); !o.Ended(); {
-			var err error
-			if o, err = p.Poll(context.Background(), 1<<40, time.Second); err != nil || time.Since(began) > time.Minute {
-				t.Fatalf("%+v, %v", o, err)
-			}
-		}
 		const total = 12000*4096 + int64(len("the end\n"))
+		// Read while it is written, whatever is deleted meanwhile.
 		out, at, _, err := follow(t, p, 0)
+		if err != nil || at != total || !strings.HasSuffix(out, "the end\n") {
+			t.Fatalf("as it ran: read %d bytes to %d of %d, err %v", len(out), at, total, err)
+		}
+		// Read again, only the end is left.
+		out, at, _, err = follow(t, p, 0)
 		if err != nil || at != total || !strings.HasSuffix(out, "the end\n") || int64(len(out)) >= total || len(out) > 40<<20 {
 			t.Fatalf("read %d bytes to %d of %d, err %v", len(out), at, total, err)
 		}
