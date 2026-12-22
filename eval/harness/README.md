@@ -212,7 +212,7 @@ if err != nil {
 
 `TurnResult.Extra` and `FlowResult.Extra` values are flattened into the metrics JSON as top-level keys, so custom flows extend the schema without forking it. Failure reasons follow a prefix contract consumed by `ComputeReliability`: `request failed`, `envelope parse failed`, `validation failed`, `invalid envelope`, and `apply failed`.
 
-The reference downstream consumer is [generative-artifact-protocol](https://github.com/urmzd/generative-artifact-protocol), which layers its protocol-specific flow and metrics schema on this harness.
+The archived [Open Artifact Protocol](https://github.com/urmzd/open-artifact-protocol) project layered its protocol-specific flow and metrics schema on this harness.
 
 ## Related
 

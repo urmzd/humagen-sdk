@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Go 1.26.11+
+- Go 1.26.12+
 - [just](https://github.com/casey/just) (optional)
 - `GH_TOKEN` for releases
 
@@ -10,7 +10,7 @@
 
 ```bash
 git clone git@github.com:urmzd/humagen-sdk.git
-cd humagen
+cd humagen-sdk
 ```
 
 ## Development
@@ -35,7 +35,7 @@ See [docs/guides/load-testing.md](docs/guides/load-testing.md) for the Postgres 
 
 ## Commit Convention
 
-Angular conventional commits enforced by [gitit](https://github.com/urmzd/gitit):
+The `conventional-pre-commit` hook in [the pre-commit configuration](.pre-commit-config.yaml) checks Conventional Commits at the `commit-msg` stage.
 
 ```
 feat: add new retriever type
@@ -61,6 +61,6 @@ uvx --from zensical==0.1.2 zensical build
 
 The preview command prints its local address. The build writes the static site to `site/`. Edit the Markdown in `docs/` and the navigation in `zensical.toml`.
 
-To see the shared typefaces, logo and colors locally under `/humagen/`, follow [Preview a guide with the shared brand](https://github.com/urmzd/urmzd.github.io#preview-a-guide-with-the-shared-brand) after building the site.
+To see the shared typefaces, logo and colors locally under `/humagen-sdk/`, follow [Preview a guide with the shared brand](https://github.com/urmzd/urmzd.com/blob/main/docs-site/README.md#preview-a-guide-with-the-shared-brand) after building the site.
 
 Pull requests to `main` build the site in strict mode. The portfolio documentation workflow publishes `main` to [the Humagen SDK guide](https://docs.urmzd.com/humagen-sdk/).
