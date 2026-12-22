@@ -129,35 +129,66 @@ func (l *Leaser) Lease(ctx context.Context, req isolation.Request) (isolation.In
 	if err != nil {
 		return nil, err
 	}
-	inst := &instance{lease: lease}
-	if e := l.cfg.Egress; e != nil {
-		id := lease.ID()
-		token, err := e.Gate.Grant(id, Policy(req.Egress))
-		if err != nil {
-			_ = lease.Release(context.WithoutCancel(ctx))
-			return nil, fmt.Errorf("isolation/isolate: egress grant: %w", err)
-		}
-		l.grants.Store(id, req)
-		inst.env = egress.ProxyEnv(e.Address, token)
-		inst.revoke = func() {
-			e.Gate.Revoke(id)
-			l.grants.Delete(id)
-		}
+	env, revoke, err := l.grant(lease.ID(), req)
+	if err != nil {
+		_ = lease.Release(context.WithoutCancel(ctx))
+		return nil, err
 	}
-	return inst, nil
+	return &instance{lease: lease, env: env, revoke: revoke}, nil
+}
+
+// grant lets the instance id reach the hosts req names, when there is
+// egress. It returns the variables its commands need, and what ends it.
+func (l *Leaser) grant(id string, req isolation.Request) (env map[string]string, revoke func(), err error) {
+	e := l.cfg.Egress
+	if e == nil {
+		return nil, nil, nil
+	}
+	token, err := e.Gate.Grant(id, Policy(req.Egress))
+	if err != nil {
+		return nil, nil, fmt.Errorf("isolation/isolate: egress grant: %w", err)
+	}
+	l.grants.Store(id, req)
+	return egress.ProxyEnv(e.Address, token), func() {
+		e.Gate.Revoke(id)
+		l.grants.Delete(id)
+	}, nil
 }
 
 // Adopt takes up an instance another process leased and left without closing
 // it, by its ID. The caller owns it from then on; the host sees to it that
 // one process does. An adopted instance has no egress grant: the gate that
-// held it was the first process's. It fails with sandbox's ErrInstanceDied
-// when the instance is gone, and ErrUnsupported when the driver cannot adopt.
+// held it was the first process's. AdoptFor grants one. It fails with
+// sandbox's ErrInstanceDied when the instance is gone, and ErrUnsupported
+// when the driver cannot adopt.
 func (l *Leaser) Adopt(ctx context.Context, id string) (isolation.Instance, error) {
 	lease, err := l.pool.Adopt(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	return &instance{lease: lease}, nil
+}
+
+// AdoptFor is Adopt with the instance granted the hosts req names, as Lease
+// grants them. The host names what the instance may reach now, which may be
+// less than when it was leased. Commands that already run there keep their
+// way out only when both processes' gates have the same egress.Config.Key;
+// otherwise the grant is for the commands that follow. When it fails, the
+// instance is as it was found.
+func (l *Leaser) AdoptFor(ctx context.Context, id string, req isolation.Request) (isolation.Instance, error) {
+	// Granted first: its running commands may ask the moment it is adopted.
+	env, revoke, err := l.grant(id, req)
+	if err != nil {
+		return nil, err
+	}
+	lease, err := l.pool.Adopt(ctx, id)
+	if err != nil {
+		if revoke != nil {
+			revoke()
+		}
+		return nil, err
+	}
+	return &instance{lease: lease, env: env, revoke: revoke}, nil
 }
 
 // Keeper is an isolation.Instance that can outlive this process: see

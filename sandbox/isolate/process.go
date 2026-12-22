@@ -172,7 +172,9 @@ while [ ! -s "$d/pid" ]; do
 done`
 
 	// Arguments: the ID, the offset, the most bytes, the seconds to wait.
-	// It writes one line, "state code offset cpu", then the output.
+	// It writes one line, "state code offset cpu", then the output. A log
+	// can be deleted once it is chosen, so nothing is written until it is
+	// open; one that is gone means looking again.
 	pollScript = `d=` + spawnRoot + `/$1 o=$2 most=$3 left=$(($4 * 5))
 [ -d "$d" ] || exit 3
 p=
@@ -182,6 +184,15 @@ alive() {
 	[ -r "/proc/$p/stat" ] || return 0
 	read -r l <"/proc/$p/stat" || return 1
 	case ${l##*) } in Z* | X*) return 1 ;; esac
+}
+answer() {
+	cpu=0
+	for l in /proc/[0-9]*/stat; do
+		[ -n "$p" ] && read -r s <"$l" || continue
+		set -- ${s##*) }
+		[ "$4" = "$p" ] && cpu=$((cpu + ${12} + ${13} + ${14} + ${15}))
+	done 2>/dev/null
+	printf '%s %s %s %s\n' "$st" "$code" "$o" "$cpu"
 }
 while :; do
 	st=running code=0 f= at=0
@@ -206,20 +217,21 @@ while :; do
 		[ $((s + z)) -gt "$o" ] || continue
 		if [ -z "$f" ] || [ "$s" -lt "$at" ]; then f=$l at=$s; fi
 	done
-	[ -n "$f" ] || [ "$st" != running ] && break
+	if [ -n "$f" ]; then
+		{
+			[ "$o" -ge "$at" ] || o=$at
+			answer
+			tail -c "+$((o - at + 1))" 2>/dev/null | head -c "$most"
+			exit 0
+		} 2>/dev/null <"$f"
+		continue
+	fi
+	[ "$st" = running ] || break
 	[ "$left" -gt 0 ] || break
 	left=$((left - 1))
 	sleep 0.2 2>/dev/null || sleep 1
 done
-cpu=0
-for l in /proc/[0-9]*/stat; do
-	[ -n "$p" ] && read -r s <"$l" || continue
-	set -- ${s##*) }
-	[ "$4" = "$p" ] && cpu=$((cpu + ${12} + ${13} + ${14} + ${15}))
-done 2>/dev/null
-[ -n "$f" ] && [ "$o" -lt "$at" ] && o=$at
-printf '%s %s %s %s\n' "$st" "$code" "$o" "$cpu"
-[ -n "$f" ] && tail -c "+$((o - at + 1))" "$f" 2>/dev/null | head -c "$most"
+answer
 exit 0`
 
 	// setsid made the process its own session and group, which its children
@@ -390,7 +402,7 @@ type Keeper interface {
 // Whoever adopts an instance owns it as if it had started it, so two
 // processes must not adopt the same one at once: the host decides which
 // does. An instance's own bounds stay as they were started, its lifetime
-// included. Its egress grants, which the host keeps, do not come with it.
+// included. Its egress grant is the host's to make again (egress.Config.Key).
 type Adopter interface {
 	// Adopt returns the running instance id. It fails with ErrInstanceDied
 	// when there is none.

@@ -33,7 +33,7 @@
 //     node-level control and the namespace's NetworkPolicies isolate the pod
 //     in both directions with no allow rule. Together those controls give no
 //     route, not the docker driver's loopback-only network. A spec with a
-//     proxy (Network.Proxy) is refused, as in the docker driver.
+//     proxy (Network.Proxy) is refused.
 //   - Connectors. The containers of a pod share one network namespace, so
 //     a connectors compartment would share loopback with the workload.
 //   - PIDs. Kubernetes has no per-pod PIDs field; the kubelet's

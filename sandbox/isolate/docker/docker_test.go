@@ -392,7 +392,8 @@ func TestOutcomeAnswersAnEndedCallerAtOnce(t *testing.T) {
 
 // A configured shared bridge cannot turn a proxy into the compartment's only
 // route, so both workload and connector proxy requests fail before daemon use.
-func TestStartRefusesProxyOnSharedNetwork(t *testing.T) {
+// A proxy the container's own loopback cannot stand for is refused.
+func TestStartRefusesAProxyElsewhere(t *testing.T) {
 	bin, err := os.Executable() // New does not run it, and Start rejects before daemon inspection.
 	if err != nil {
 		t.Fatal(err)
@@ -404,12 +405,12 @@ func TestStartRefusesProxyOnSharedNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, spec := range []isolate.Spec{
-		{Image: "img", Network: isolate.Network{Proxy: "gate:3128"}},
-		{Image: "img", Connectors: &isolate.ConnectorSpec{Network: isolate.Network{Proxy: "gate:3128"}}},
-	} {
-		if _, err := d.Start(context.Background(), spec); !errors.Is(err, isolate.ErrUnsupported) {
-			t.Fatalf("a proxy with a configured shared network: err = %v", err)
+	for _, proxy := range []string{"gate:3128", "10.0.0.2:3128", "0.0.0.0:3128", "[::1]:3128", "127.0.0.1:0", "localhost:3128"} {
+		n := isolate.Network{Proxy: proxy}
+		for _, spec := range []isolate.Spec{{Image: "img", Network: n}, {Image: "img", Connectors: &isolate.ConnectorSpec{Network: n}}} {
+			if _, err := d.Start(context.Background(), spec); !errors.Is(err, isolate.ErrUnsupported) {
+				t.Errorf("proxy %s: err = %v", proxy, err)
+			}
 		}
 	}
 }

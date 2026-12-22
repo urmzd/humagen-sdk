@@ -42,6 +42,10 @@ jobs:
               print "Forbidden application dependency: " $i > "/dev/stderr"; exit 1
             } }'
       - run: go vet ./...
+      - name: Check that the relay's helper is what its source builds
+        run: |
+          go generate ./sandbox/isolate/internal/relay/binary
+          git diff --exit-code -- sandbox/isolate/internal/relay/binary
 
   test:
     name: Test
