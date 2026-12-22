@@ -5,7 +5,7 @@
     <br /><br />
     <a href="#quick-start">Quickstart</a>
     &middot;
-    <a href="https://docs.urmzd.com/humagen-sdk/">Documentation</a>
+    <a href="https://docs.withhumagen.com/sdk/">Documentation</a>
     &middot;
     <a href="https://pkg.go.dev/github.com/urmzd/humagen-sdk">Go Docs</a>
   </p>
@@ -25,7 +25,7 @@ The example above runs a typed tool with fixture data. It needs no API key.
 
 | I want to | Start here |
 | --- | --- |
-| Run my first agent | [Run the offline example](https://docs.urmzd.com/humagen-sdk/#run-the-example). |
+| Run my first agent | [Run the offline example](https://docs.withhumagen.com/sdk/#run-the-example). |
 | Build with my model | [Use a model preset](docs/reference/catalog.md) and [define a typed tool](docs/guides/func-tools.md). |
 | Operate my agent | [Configure approvals](docs/guides/approval-policy.md) and [inspect a run](docs/guides/observability.md). |
 
@@ -387,7 +387,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Documentation
 
-- [Humagen SDK documentation](https://docs.urmzd.com/humagen-sdk/) · [All guides and decisions](docs/guide-index.md)
+- [Humagen SDK documentation](https://docs.withhumagen.com/sdk/) · [All guides and decisions](docs/guide-index.md)
 - [Go API reference](https://pkg.go.dev/github.com/urmzd/humagen-sdk)
 - [agent](agent/README.md): adapters, deltas, tools, sub-agents, conversation tree, testing
 - [rag](rag/README.md): chunking, retrieval, reranking, HyDE, tool bindings

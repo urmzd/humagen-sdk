@@ -61,6 +61,6 @@ uvx --from zensical==0.1.2 zensical build
 
 The preview command prints its local address. The build writes the static site to `site/`. Edit the Markdown in `docs/` and the navigation in `zensical.toml`.
 
-To see the shared typefaces, logo and colors locally under `/humagen-sdk/`, follow [Preview a guide with the shared brand](https://github.com/urmzd/urmzd.com/blob/main/docs-site/README.md#preview-a-guide-with-the-shared-brand) after building the site.
+The SDK uses the Humagen theme at `/brand/`. For a full preview, build the guide in a sibling checkout of [Humagen](https://github.com/urmzd/humagen), copy this build's `site/` directory to its `site/sdk/`, then serve the combined `site/` directory.
 
-Pull requests to `main` build the site in strict mode. The portfolio documentation workflow publishes `main` to [the Humagen SDK guide](https://docs.urmzd.com/humagen-sdk/).
+Pull requests to `main` build the guide in strict mode. [Humagen's documentation workflow](https://github.com/urmzd/humagen/blob/main/.github/workflows/docs.yml) checks for new SDK commits every 30 minutes and publishes [the SDK guide](https://docs.withhumagen.com/sdk/).
