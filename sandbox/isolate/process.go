@@ -62,8 +62,10 @@ const (
 
 // Bounds on one Poll.
 const (
-	// MaxPoll is the most output one Poll returns.
-	MaxPoll = 256 << 10
+	// MaxPoll is the most output one Poll returns. Each Poll is a command
+	// in the instance, which can take a second on a distant or slow host, so
+	// everything an instance keeps is read in a few of them.
+	MaxPoll = 4 << 20
 	// MaxPollWait is the longest one Poll waits for something new.
 	MaxPollWait = 20 * time.Second
 
