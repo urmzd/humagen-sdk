@@ -314,3 +314,46 @@ func TestAllFilesSavesEverySource(t *testing.T) {
 		t.Fatal("the instance outlived the run")
 	}
 }
+
+type retryLeaser struct{ isolation.Leaser }
+
+func (l retryLeaser) Lease(ctx context.Context, req isolation.Request) (isolation.Instance, error) {
+	inst, err := l.Leaser.Lease(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return &retryClose{Instance: inst}, nil
+}
+
+type retryClose struct {
+	isolation.Instance
+	calls int
+}
+
+func (i *retryClose) Close(ctx context.Context) error {
+	i.calls++
+	if i.calls == 1 {
+		return context.DeadlineExceeded
+	}
+	return i.Instance.Close(ctx)
+}
+func TestReleaseRetriesOnlyDestruction(t *testing.T) {
+	src := new(files)
+	l := retryLeaser{&isolationtest.Leaser{Dir: t.TempDir()}}
+	run := isolation.NewRun(l, isolation.Request{Tenant: "acme", Run: "r1"}, src)
+	inst, err := run.Instance(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Release(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := run.Release(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if src.saved != 1 || inst.(*retryClose).calls != 2 {
+		t.Fatal("repeated save or incorrect cleanup count")
+	}
+}

@@ -889,3 +889,26 @@ func TestRemoteFilesIgnorePlantedLinks(t *testing.T) {
 	}
 	assertNoLeftovers(t, d)
 }
+
+func TestCloseRetriesDockerAfterFailure(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "docker")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho rm >> \"$0.calls\"\n[ -f \"$0.ready\" ]\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	i := &instance{d: &Driver{bin: bin}, workload: "test"}
+	if err := i.Close(t.Context()); err == nil {
+		t.Fatal("ignored failed removal")
+	}
+	if err := os.WriteFile(bin+".ready", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := i.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if data, err := os.ReadFile(bin + ".calls"); err != nil || string(data) != "rm\nrm\n" {
+		t.Fatalf("calls %q: %v", data, err)
+	}
+}

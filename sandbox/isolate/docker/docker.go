@@ -598,8 +598,8 @@ type instance struct {
 	mu      sync.Mutex
 	closed  bool
 	running sync.WaitGroup
-	once    sync.Once
-	err     error
+	closeMu sync.Mutex
+	cleaned bool
 
 	// The restarts of each container that began and that are under way,
 	// by name, guarded by mu. A restart ends the container's commands on
@@ -1058,17 +1058,24 @@ func (i *instance) isClosed() bool {
 // Close implements isolate.Instance: it removes the containers and their
 // volumes, then the local project directory.
 func (i *instance) Close(ctx context.Context) error {
-	i.once.Do(func() {
-		i.mu.Lock()
-		i.closed = true
-		i.mu.Unlock()
-		i.err = i.destroy(ctx)
+	i.closeMu.Lock()
+	defer i.closeMu.Unlock()
+	if i.cleaned {
+		return nil
+	}
+	i.mu.Lock()
+	first := !i.closed
+	i.closed = true
+	i.mu.Unlock()
+	err := i.destroy(ctx)
+	if first {
 		i.running.Wait()
-		if i.err != nil {
-			i.err = fmt.Errorf("isolate: docker: close %s: %w", i.id, i.err)
-		}
-	})
-	return i.err
+	}
+	if err != nil {
+		return fmt.Errorf("isolate: docker: close %s: %w", i.id, err)
+	}
+	i.cleaned = true
+	return nil
 }
 
 // destroy removes whatever start created. Parts that were never created
@@ -1099,6 +1106,7 @@ func (i *instance) destroy(ctx context.Context) error {
 	for _, l := range i.locals {
 		errs = append(errs, l.Close())
 	}
+	i.locals = nil
 	if i.root != "" {
 		errs = append(errs, os.RemoveAll(i.root))
 	}

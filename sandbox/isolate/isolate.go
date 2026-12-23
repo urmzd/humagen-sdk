@@ -133,7 +133,7 @@ type Instance interface {
 	// changed. It is valid until Close, which removes it.
 	Me() workspace.Workspace
 	// Close stops every process in the instance and destroys it with its
-	// work directory. Calling it again returns the first result.
+	// work directory. A failed cleanup can be retried. Success is final.
 	Close(ctx context.Context) error
 }
 

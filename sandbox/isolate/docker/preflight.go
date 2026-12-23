@@ -20,6 +20,10 @@ import (
 
 const preflightTimeout = 15 * time.Second
 
+// Check verifies that the daemon can start a workload with the configured
+// runtime and resource limits. It does not start a container.
+func (d *Driver) Check(ctx context.Context) error { return d.checkDaemon(ctx, false) }
+
 // checkDaemon verifies that the daemon can apply the isolation spec.
 // Docker can start with resource limits disabled. gVisor's runtime name
 // alone does not imply that it applies OCI seccomp or uses host cgroups.

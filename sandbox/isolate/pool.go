@@ -376,9 +376,9 @@ func (p *Pool) Close(ctx context.Context) error {
 // are the same: both destroy the instance and return its slot to the pool.
 type Lease struct {
 	Instance
-	pool *Pool
-	once sync.Once
-	err  error
+	pool      *Pool
+	releaseMu sync.Mutex
+	released  bool
 }
 
 var (
@@ -386,14 +386,20 @@ var (
 	_ Keeper   = (*Lease)(nil)
 )
 
-// Release destroys the instance and frees its slot. Calling it again
-// returns the first result.
+// Release destroys the instance and frees its slot. A failed cleanup keeps
+// the slot until a caller successfully retries it.
 func (l *Lease) Release(ctx context.Context) error {
-	l.once.Do(func() {
-		l.err = l.Instance.Close(ctx)
-		l.pool.release()
-	})
-	return l.err
+	l.releaseMu.Lock()
+	defer l.releaseMu.Unlock()
+	if l.released {
+		return nil
+	}
+	if err := l.Instance.Close(ctx); err != nil {
+		return err
+	}
+	l.pool.release()
+	l.released = true
+	return nil
 }
 
 // Keep implements Keeper, when the driver's instances do.

@@ -78,7 +78,7 @@ case "$1" in
             tar -xf - -C "$MOUNT_TEST_ROOT${3#*:}"
         else
             item=${2#*:}
-            tar -cf - -C "$MOUNT_TEST_ROOT${item%/*}" "${item##*/}"
+            COPYFILE_DISABLE=1 tar -cf - -C "$MOUNT_TEST_ROOT${item%/*}" "${item##*/}"
         fi ;;
     *) exit 2 ;;
 esac
@@ -97,5 +97,12 @@ esac
 	files, err := os.ReadDir(i.project)
 	if err != nil || len(files) != 0 {
 		t.Fatalf("probe left files in %q: %v, %v", i.project, files, err)
+	}
+}
+
+func TestCheckRejectsMissingRuntime(t *testing.T) {
+	d := fakeInspect(t, "info", `{"memory":true,"swap":true,"pids":true,"cpu":true,"runsc":null}`)
+	if err := d.Check(t.Context()); !errors.Is(err, isolate.ErrUnsupported) {
+		t.Fatalf("check = %v", err)
 	}
 }
