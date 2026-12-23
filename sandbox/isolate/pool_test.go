@@ -349,3 +349,35 @@ func TestPoolConcurrentLeases(t *testing.T) {
 		}
 	}
 }
+
+type retryInstance struct {
+	Instance
+	calls int
+}
+
+func (i *retryInstance) Close(context.Context) error {
+	i.calls++
+	if i.calls == 1 {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func TestLeaseRetriesFailedCleanup(t *testing.T) {
+	p := NewPool(&fakeDriver{}, PoolConfig{Max: 1})
+	defer p.Close(t.Context())
+	p.live, p.leased = 1, 1
+	inst := new(retryInstance)
+	l := &Lease{Instance: inst, pool: p}
+	if !errors.Is(l.Close(t.Context()), context.DeadlineExceeded) || p.Stats().Live != 1 {
+		t.Fatal("lost failed cleanup")
+	}
+	for range 2 {
+		if err := l.Release(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if inst.calls != 2 || p.Stats().Live != 0 || p.Stats().Leased != 0 {
+		t.Fatalf("calls %d, stats %+v", inst.calls, p.Stats())
+	}
+}

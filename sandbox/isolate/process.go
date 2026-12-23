@@ -139,10 +139,25 @@ echo $$ >"$d/pid.new" && mv "$d/pid.new" "$d/pid" || exit 126
 	sleep 1
 	: >"$d/eof"
 } | {
+	# Darwin dd buffers short reads until a full block or EOF.
+	copy_log() { dd bs=4096 count=4096 of="$1"; }
+	if [ "$(uname -s)" = Darwin ]; then
+		copy_log() {
+			/usr/bin/perl -e '
+				$| = 1;
+				for (1..4096) {
+					my $n = sysread(STDIN, my $buf, 4096);
+					defined $n or die $!;
+					last unless $n;
+					print $buf or die $!;
+				}
+			' >"$1"
+		}
+	fi
 	n=0 at=0
 	while :; do
 		f=$d/log.$n.$at
-		dd bs=4096 count=4096 of="$f" 2>/dev/null || {
+		copy_log "$f" 2>/dev/null || {
 			cat >/dev/null # the scratch space is full: the command runs on
 			break
 		}
@@ -156,7 +171,11 @@ echo $$ >"$d/pid.new" && mv "$d/pid.new" "$d/pid" || exit 126
 
 	// Arguments: the ID, the command's directory, runScript, the argv.
 	spawnScript = `umask 077
-command -v setsid >/dev/null 2>&1 || exit 4
+# macOS ships POSIX::setsid in Perl but has no setsid utility.
+if ! command -v setsid >/dev/null 2>&1; then
+	[ "$(uname -s)" = Darwin ] && [ -x /usr/bin/perl ] || exit 4
+	setsid() { exec /usr/bin/perl -MPOSIX -e 'defined POSIX::setsid() or die $!; exec @ARGV or die $!' -- "$@"; }
+fi
 id=$1 dir=$2 run=$3
 shift 3
 mkdir -p ` + spawnRoot + ` && root=$(cd ` + spawnRoot + ` && pwd -P) || exit 5
@@ -188,6 +207,7 @@ alive() {
 answer() {
 	cpu=0
 	for l in /proc/[0-9]*/stat; do
+		[ -r "$l" ] || continue
 		[ -n "$p" ] && read -r s <"$l" || continue
 		set -- ${s##*) }
 		[ "$4" = "$p" ] && cpu=$((cpu + ${12} + ${13} + ${14} + ${15}))
