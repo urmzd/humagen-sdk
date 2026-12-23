@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.90.0 -->
+## 0.90.0 (2026-12-23)
+
+### Features
+
+- **thread**: fork a journal at a point (#307) ([54f98f5](https://github.com/urmzd/humagen-sdk/commit/54f98f559accb8ab8681556f4862086ce3e35068))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.89.1...v0.90.0)
+
+
 <!-- sr:release 0.89.1 -->
 ## 0.89.1 (2026-12-23)
 
