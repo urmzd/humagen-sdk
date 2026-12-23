@@ -4,6 +4,12 @@ A session is one agent's conversation, keyed by `(tenant, parent, agent, label)`
 The parent is a place URI or another session ID. Reopening a key continues its
 journal. A label isolates an independent pass; `Fresh` generates a new label.
 
+To branch a session at a point, open a second session for the same agent and copy
+the first one's journal into it with `thread.Fork(ctx, store, from.ThreadKey(),
+to.ThreadKey(), through)` before accepting its first run. `through` is the sequence
+of the last entry to carry. Keep the agent the same: another agent's tools and
+instructions come ahead of the history, so nothing of the prompt cache is reused.
+
 `orchestration/session` names the conversation (`session.Store`: `Open`, children,
 links, run indexes, grants, reservations), `orchestration/thread` keeps its journal,
 and `orchestration/runtime` runs its turns. A host opens or continues a session through
