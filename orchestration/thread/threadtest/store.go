@@ -430,4 +430,105 @@ func Run(t *testing.T, factory Factory) {
 			t.Errorf("Append with a malformed attachment = %v, want ErrInvalid", err)
 		}
 	})
+
+	// A fork replays the very messages the thread it came from replays up to
+	// the same point, so both send a provider the same prefix. After that the
+	// two go their own ways.
+	t.Run("AForkHoldsTheSameEntriesUpToItsPointAndNothingAfter", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		s := newStore(t)
+		from, to := slackThread("docs-bot"), thread.Key{Tenant: tenantA, Agent: "docs-bot", Surface: "session://acme/s_side"}
+
+		q := user("run-1", "how do I deploy?")
+		q.Attachments = []attachment.Attachment{{Digest: strings.Repeat("a", 64), MediaType: "text/plain", Name: "deploy.log", Size: 9}}
+		mustAppend(t, s, from, q, assistant("run-1", "run make deploy"), posted("1699.003", "I will watch it"))
+		mustAppend(t, s, from, user("run-2", "and roll back?"), assistant("run-2", "run make rollback"))
+
+		if err := thread.Fork(ctx, s, from, to, 3); err != nil {
+			t.Fatalf("Fork: %v", err)
+		}
+		want, err := s.History(ctx, from, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := mustHistory(t, s, to); !reflect.DeepEqual(got, want) {
+			t.Fatalf("the fork differs from what it was copied from:\n got %+v\nwant %+v", got, want)
+		}
+
+		// The run after the fork point ran in the other thread. The same id
+		// in this one is a run of its own.
+		mustAppend(t, s, to, user("run-3", "what does it touch?"), assistant("run-3", "the web tier"))
+		mustAppend(t, s, from, user("run-4", "ship it"), assistant("run-4", "shipped"))
+		if got := texts(mustHistory(t, s, to)); !reflect.DeepEqual(got, []string{"how do I deploy?", "run make deploy", "I will watch it", "what does it touch?", "the web tier"}) {
+			t.Errorf("the fork after its own turn = %q", got)
+		}
+		if got := texts(mustHistory(t, s, from)); len(got) != 7 || got[5] != "ship it" {
+			t.Errorf("the thread it came from after its own turn = %q", got)
+		}
+
+		// A fork offered again once the thread went on changes nothing.
+		if err := thread.Fork(ctx, s, from, to, 3); err != nil {
+			t.Errorf("Fork again = %v, want no error", err)
+		}
+		if head, err := s.Head(ctx, to); err != nil || head != 5 {
+			t.Errorf("Head after forking again = %d, %v; want 5", head, err)
+		}
+	})
+
+	t.Run("AForkFinishesWhatAnEarlierOneBegan", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		s := newStore(t)
+		from, to := slackThread("docs-bot"), thread.Key{Tenant: tenantA, Agent: "docs-bot", Surface: "session://acme/s_side"}
+		const exchanges = 150 // more entries than one append carries
+		for i := range exchanges {
+			run := fmt.Sprintf("run-%d", i)
+			mustAppend(t, s, from, user(run, "question "+run), assistant(run, "answer "+run))
+		}
+		if err := thread.Fork(ctx, s, from, to, 7); err != nil {
+			t.Fatal(err)
+		}
+		if err := thread.Fork(ctx, s, from, to, 2*exchanges); err != nil {
+			t.Fatalf("Fork over a beginning of itself: %v", err)
+		}
+		if got, want := mustHistory(t, s, to), mustHistory(t, s, from); !reflect.DeepEqual(got, want) {
+			t.Fatalf("the finished fork holds %d entries, want the %d it was copied from", len(got), len(want))
+		}
+	})
+
+	t.Run("AForkRefusesWhatItCouldNotCopyWhole", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		s := newStore(t)
+		from, to := slackThread("docs-bot"), thread.Key{Tenant: tenantA, Agent: "docs-bot", Surface: "session://acme/s_side"}
+		mustAppend(t, s, from, user("run-1", "question"), assistant("run-1", "answer"))
+
+		other := thread.Key{Tenant: tenantA, Agent: "docs-bot", Surface: "session://acme/s_other"}
+		mustAppend(t, s, other, user("run-9", "something else"))
+		for name, tc := range map[string]struct {
+			to      thread.Key
+			through uint64
+			want    error
+		}{
+			"past the end":            {to, 3, thread.ErrGap},
+			"itself":                  {from, 2, thread.ErrInvalid},
+			"another tenant":          {thread.Key{Tenant: tenantB, Agent: to.Agent, Surface: to.Surface}, 2, thread.ErrInvalid},
+			"a thread with its own":   {other, 2, thread.ErrInvalid},
+			"a thread with no tenant": {thread.Key{Agent: to.Agent, Surface: to.Surface}, 2, thread.ErrInvalid},
+		} {
+			if err := thread.Fork(ctx, s, from, tc.to, tc.through); !errors.Is(err, tc.want) {
+				t.Errorf("Fork into %s = %v, want %v", name, err, tc.want)
+			}
+		}
+		if got := texts(mustHistory(t, s, other)); !reflect.DeepEqual(got, []string{"something else"}) {
+			t.Errorf("a refused fork wrote to the thread: %q", got)
+		}
+		if err := thread.Fork(ctx, s, from, to, 0); err != nil {
+			t.Errorf("Fork of nothing = %v, want no error", err)
+		}
+		if head, err := s.Head(ctx, to); err != nil || head != 0 {
+			t.Errorf("Head after refused forks = %d, %v; want 0", head, err)
+		}
+	})
 }

@@ -1216,6 +1216,11 @@ so the next run's request starts with this one's and the prompt cache reads
 the whole conversation; after a turn that retrieved passages, the shared
 prefix ends before that turn's request.
 
+`thread.Fork` starts another key's journal as a copy of this one up to an
+entry. The two replay the same history up to that entry, so a run in the copy
+starts with the prefix a provider already holds, and neither journal sees what
+the other says next. The host checks who may read what is copied.
+
 ### Shared and ephemeral context
 
 `Request.Shared` is the host's already authorized context for this turn.
