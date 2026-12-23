@@ -714,8 +714,8 @@ type instance struct {
 	closed  bool
 	kills   int // the kills of the workload's processes so far, guarded by mu
 	running sync.WaitGroup
-	once    sync.Once
-	err     error
+	closeMu sync.Mutex
+	cleaned bool
 }
 
 func (i *instance) ID() string                   { return i.id }
@@ -909,23 +909,31 @@ func deadPod(p *pod) (string, bool) {
 // Close implements isolate.Instance: it deletes the pod, which removes its
 // volumes with it.
 func (i *instance) Close(ctx context.Context) error {
-	i.once.Do(func() {
-		i.mu.Lock()
-		i.closed = true
-		i.mu.Unlock()
+	i.closeMu.Lock()
+	defer i.closeMu.Unlock()
+	if i.cleaned {
+		return nil
+	}
+	i.mu.Lock()
+	first := !i.closed
+	i.closed = true
+	i.mu.Unlock()
+	if first {
 		i.end()
-		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-		defer cancel()
-		if err := i.d.api.deletePod(dctx, i.pod); err != nil {
-			i.err = fmt.Errorf("isolate: kubernetes: close %s: %w", i.id, err)
-		}
-		if err := i.d.api.deleteLease(dctx, keptPrefix+i.id); err != nil && !isNotFound(err) && i.err == nil {
-			i.err = fmt.Errorf("isolate: kubernetes: close %s: %w", i.id, err)
-		}
-		i.d.live.Delete(i.pod)
-		i.running.Wait()
-	})
-	return i.err
+	}
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	err := i.d.api.deletePod(dctx, i.pod)
+	if e := i.d.api.deleteLease(dctx, keptPrefix+i.id); e != nil && !isNotFound(e) {
+		err = errors.Join(err, e)
+	}
+	i.d.live.Delete(i.pod)
+	i.running.Wait()
+	if err != nil {
+		return fmt.Errorf("isolate: kubernetes: close %s: %w", i.id, err)
+	}
+	i.cleaned = true
+	return nil
 }
 
 func orDiscard(w io.Writer) io.Writer {

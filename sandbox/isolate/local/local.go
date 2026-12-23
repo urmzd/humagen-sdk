@@ -124,8 +124,8 @@ type instance struct {
 	closed  bool
 	running sync.WaitGroup
 	done    chan struct{} // closed by Close: cancels running commands
-	once    sync.Once
-	err     error
+	closeMu sync.Mutex
+	cleaned bool
 }
 
 func (i *instance) layout() error {
@@ -232,19 +232,27 @@ func streams(s isolate.Stdio) (io.Writer, io.Writer) {
 // for them, and removes the instance directory with its project and person
 // directories.
 func (i *instance) Close(context.Context) error {
-	i.once.Do(func() {
-		i.mu.Lock()
-		i.closed = true
-		i.mu.Unlock()
+	i.closeMu.Lock()
+	defer i.closeMu.Unlock()
+	if i.cleaned {
+		return nil
+	}
+	i.mu.Lock()
+	first := !i.closed
+	i.closed = true
+	i.mu.Unlock()
+	var err error
+	if first {
 		close(i.done)
 		i.running.Wait()
 		i.endSpawned()
-		i.err = errors.Join(closeAll(i.files, i.project, i.me), os.RemoveAll(i.root))
-		if i.err != nil {
-			i.err = fmt.Errorf("isolate: local: close %s: %w", i.id, i.err)
-		}
-	})
-	return i.err
+		err = closeAll(i.files, i.project, i.me)
+	}
+	if err = errors.Join(err, os.RemoveAll(i.root)); err != nil {
+		return fmt.Errorf("isolate: local: close %s: %w", i.id, err)
+	}
+	i.cleaned = true
+	return nil
 }
 
 // endSpawned ends the processes isolate.Spawn started here: each leads the

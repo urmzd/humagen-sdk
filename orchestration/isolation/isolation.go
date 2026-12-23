@@ -247,13 +247,14 @@ type Run struct {
 	req    Request
 	files  Files
 
-	mu       sync.Mutex
-	inst     Instance
-	leasing  chan struct{} // closed when the lease in flight settles
-	err      error         // a failed lease, returned again
-	released bool
-	hooks    []func(context.Context) error
-	retired  map[string]struct{}
+	mu           sync.Mutex
+	inst         Instance
+	leasing      chan struct{} // closed when the lease in flight settles
+	err          error         // a failed lease, returned again
+	released     bool
+	pendingClose Instance // failed destruction, without repeating saves or hooks
+	hooks        []func(context.Context) error
+	retired      map[string]struct{}
 }
 
 // NewRun returns a run's claim. leaser nil makes it unisolated. files nil
@@ -414,12 +415,17 @@ func (r *Run) OnRelease(ctx context.Context, fn func(context.Context) error) err
 // Release ends the run's claim: it runs the OnRelease hooks, saves the
 // instance's files to the Files source and destroys the instance. It is called
 // once the run's turn is over, however it ended; ctx should outlive the
-// run's own cancellation. Calling it again does nothing.
+// run's own cancellation. A later call retries only failed destruction.
 func (r *Run) Release(ctx context.Context) error {
 	r.mu.Lock()
 	if r.released {
+		inst := r.pendingClose
+		r.pendingClose = nil
 		r.mu.Unlock()
-		return nil
+		if inst == nil {
+			return nil
+		}
+		return r.closeInstance(ctx, inst)
 	}
 	r.released = true
 	hooks := r.hooks
@@ -448,10 +454,17 @@ func (r *Run) Release(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("isolation: run %s: save files: %w", r.req.Run, err))
 		}
 	}
+	return errors.Join(append(errs, r.closeInstance(ctx, inst))...)
+}
+
+func (r *Run) closeInstance(ctx context.Context, inst Instance) error {
 	if err := inst.Close(ctx); err != nil {
-		errs = append(errs, fmt.Errorf("isolation: run %s: close instance %s: %w", r.req.Run, inst.ID(), err))
+		r.mu.Lock()
+		r.pendingClose = inst
+		r.mu.Unlock()
+		return fmt.Errorf("isolation: run %s: close instance %s: %w", r.req.Run, inst.ID(), err)
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 type runKey struct{}
