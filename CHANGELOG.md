@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.89.1 -->
+## 0.89.1 (2026-12-23)
+
+### Bug Fixes
+
+- **sandbox**: retry failed cleanup and stream spawned commands on macOS (#306) ([3b68eac](https://github.com/urmzd/humagen-sdk/commit/3b68eacc6f2c53127bff41551d06d9519857e39d))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.89.0...v0.89.1)
+
+
 <!-- sr:release 0.89.0 -->
 ## 0.89.0 (2026-12-22)
 
