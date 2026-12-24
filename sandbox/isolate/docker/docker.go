@@ -830,10 +830,16 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	if stdio.Stdin != nil {
 		args = append(args, "--interactive")
 	}
-	env := make([]string, 0, len(c.Env))
-	for _, k := range sortedKeys(c.Env) {
+	envFile, env, err := commandEnv(c.Env)
+	if err != nil {
+		return isolate.ExitStatus{}, err
+	}
+	if envFile != nil {
+		args = append(args, "--env-file", envFileFD)
+	}
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
 		args = append(args, "--env", k)
-		env = append(env, k+"="+c.Env[k])
 	}
 	args = append(append(args, name), c.Argv...)
 
@@ -851,7 +857,7 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	cmd.Stderr = &lockedWriter{mu: &mu, w: io.MultiWriter(orDiscard(stdio.Stderr), errTail)}
 	cmd.WaitDelay = 2 * time.Second
 
-	runErr := cmd.Run()
+	runErr := runWithEnvFile(cmd, envFile)
 	if i.isClosed() {
 		return isolate.ExitStatus{}, isolate.ErrClosed
 	}
