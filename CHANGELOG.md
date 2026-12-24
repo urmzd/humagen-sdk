@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.90.1 -->
+## 0.90.1 (2026-12-24)
+
+### Bug Fixes
+
+- **sandbox**: keep a command's variables out of the docker CLI's environment (#308) ([bb3ce90](https://github.com/urmzd/humagen-sdk/commit/bb3ce902b0badb10bfd93bdcbd55a2416d93e12f))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.90.0...v0.90.1)
+
+
 <!-- sr:release 0.90.0 -->
 ## 0.90.0 (2026-12-23)
 
