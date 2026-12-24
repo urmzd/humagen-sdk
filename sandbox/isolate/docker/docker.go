@@ -37,9 +37,9 @@
 // Docker volume at /run/sandbox, for unix sockets. The two containers
 // have separate process, network and mount namespaces.
 //
-// Commands run with docker exec. Their environment variables reach the CLI
-// through its own environment (docker exec -e NAME), never on its command
-// line, so they do not show in the host's process list.
+// Commands run with docker exec. The CLI reads the command environment
+// from a pipe. Variables the env file cannot carry go by name through the
+// CLI environment unless the CLI reads them itself (see commandEnv).
 //
 // # Remote daemons
 //

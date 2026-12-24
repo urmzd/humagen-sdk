@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/urmzd/humagen-sdk/sandbox/isolate"
 )
@@ -47,6 +49,8 @@ func readLines(t *testing.T, path string) []string {
 // daemon through the gate, which refused them, and every command of a lease
 // with a way out failed with exit 1 before it started.
 func TestExecKeepsCommandVariablesFromTheCLI(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://host.invalid:3128")
+	t.Setenv("no_proxy", "*")
 	i, bin := fakeCLI(t)
 	env := map[string]string{
 		"HTTPS_PROXY": "http://gate-token@127.0.0.1:3128",
@@ -61,8 +65,8 @@ func TestExecKeepsCommandVariablesFromTheCLI(t *testing.T) {
 	}
 	for _, kv := range readLines(t, bin+".env") {
 		k, v, _ := strings.Cut(kv, "=")
-		if want, ok := env[k]; ok && v == want {
-			t.Errorf("the CLI ran with the command's %s", kv)
+		if want, ok := env[k]; (ok && v == want) || k == "HTTPS_PROXY" || k == "no_proxy" {
+			t.Errorf("the CLI inherited %s", k)
 		}
 	}
 	args := readLines(t, bin+".args")
@@ -107,7 +111,7 @@ func TestExecVariablesTheFileCannotCarry(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := readLines(t, bin+".args")
-	if j := slices.Index(args, "--env"); j < 0 || args[j+1] != "CERT" {
+	if j := slices.Index(args, "--env"); j < 0 || j+1 == len(args) || args[j+1] != "CERT" {
 		t.Errorf("args %q: want --env CERT", args)
 	}
 	if got := readLines(t, bin+".file"); !slices.Equal(got, []string{"A=1"}) {
@@ -141,5 +145,79 @@ func TestFileSafe(t *testing.T) {
 		if got := fileSafe(c.k, c.v); got != c.want {
 			t.Errorf("fileSafe(%q, %.20q) = %v", c.k, c.v, got)
 		}
+	}
+}
+
+// The scanner counts bytes, including NAME= and the newline. The first
+// line over its limit must fall back or fail before invoking the CLI.
+func TestCommandEnvBoundary(t *testing.T) {
+	for _, k := range []string{"PLAIN", "XDG_LIMIT"} {
+		v := "雪" + strings.Repeat("x", 65535-len(k+"=雪"))
+		file, env, err := commandEnv(map[string]string{k: v})
+		if err != nil || len(env) != 0 || string(file) != k+"="+v+"\n" {
+			t.Fatalf("%s at the limit: want one intact line, got %d bytes, err=%v", k, len(file), err)
+		}
+		v += "x"
+		file, env, err = commandEnv(map[string]string{k: v})
+		if k == "PLAIN" {
+			if err != nil || file != nil || !slices.Equal(env, []string{k + "=" + v}) {
+				t.Errorf("ordinary value over the limit: want only a by-name fallback, err=%v", err)
+			}
+		} else if !errors.Is(err, isolate.ErrInvalidCommand) || file != nil || env != nil {
+			t.Errorf("CLI variable over the limit: want ErrInvalidCommand and no output, err=%v", err)
+		}
+	}
+}
+
+// These bytes can reach the CLI by name. Docker's JSON API cannot
+// represent arbitrary non-UTF-8 bytes, so check this at the CLI boundary.
+func TestCommandEnvFallbackOnly(t *testing.T) {
+	file, env, err := commandEnv(map[string]string{"RAW": "\xff", "CR": "end\r", "A B": "space"})
+	if err != nil || file != nil || !slices.Equal(env, []string{"A B=space", "CR=end\r", "RAW=\xff"}) {
+		t.Fatalf("fallback only: file=%q env=%q err=%v", file, env, err)
+	}
+}
+
+func TestExecRejectsUnsafeEnvBeforeCLI(t *testing.T) {
+	i, bin := fakeCLI(t)
+	for k, v := range map[string]string{
+		"https_proxy": "a\rb", "NO_PROXY": "a\xff", "GODEBUG": "a\nb",
+		"DOCKER_HOST": "tcp://other:2376", "A=B": "x", "NUL": "a\x00b",
+	} {
+		cmd := isolate.Command{Argv: []string{"true"}, Env: map[string]string{k: v}}
+		if _, err := i.Exec(t.Context(), cmd, isolate.Stdio{}); !errors.Is(err, isolate.ErrInvalidCommand) {
+			t.Errorf("%s: got %v, want ErrInvalidCommand", k, err)
+		}
+	}
+	if _, err := os.Stat(bin + ".args"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("expected no CLI invocation, stat: %v", err)
+	}
+}
+
+type cancelOnOutput context.CancelFunc
+
+func (cancel cancelOnOutput) Write(p []byte) (int, error) {
+	if len(p) != 0 {
+		cancel()
+	}
+	return len(p), nil
+}
+
+// A CLI that reads just one byte and stalls must not strand the caller
+// behind a full env pipe. Wait for that byte instead of racing a sleep.
+func TestCancelWithFullEnvPipe(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-ec", "dd bs=1 count=1 <&3 2>/dev/null; exec sleep 30")
+	cmd.Stdout = cancelOnOutput(cancel)
+	done := make(chan error, 1)
+	go func() { done <- runWithEnvFile(cmd, []byte(strings.Repeat("A=x\n", 1<<20))) }()
+	select {
+	case err := <-done:
+		if err == nil || !errors.Is(ctx.Err(), context.Canceled) {
+			t.Fatalf("cancel with unread env: run=%v context=%v", err, ctx.Err())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("env pipe blocked cancellation")
 	}
 }
