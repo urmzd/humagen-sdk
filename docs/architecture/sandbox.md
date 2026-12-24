@@ -190,6 +190,22 @@ A Prometheus or OpenTelemetry recorder replaces the in-memory one without any ca
 - `go test -race ./sandbox/...` runs the `isolatetest` suite against `isolate/local`, against `isolate/kubernetes` through a fake API server (the boundary checks need a real cluster), and, where a Docker daemon is reachable, `isolate/docker` (runc; `SANDBOX_DOCKER_TEST_RUNTIME=runsc` runs it under gVisor, as CI does). It covers sandbox confinement (traversal, list-leak), workspace confinement (symlink escapes through linked directories and files), NGAC semantics (attribute inheritance, multi-policy-class conjunction, prohibition override), the pools (bounded concurrency, FIFO backlog, `ErrFull`, drain on scale-down, retention, `Close`) and policy-gated spawning.
 - [`examples/sandbox`](https://github.com/urmzd/humagen-sdk/tree/main/examples/sandbox) composes a control plane, deploys a service with a policy, and shows a write outside the tool's area denied.
 
+### Remote Docker exec over TLS
+
+[SDK #308](https://github.com/urmzd/humagen-sdk/pull/308) reported that Docker 29.10.2 with runc returned exit 1 before the command started when the CLI inherited the gate's `HTTPS_PROXY`. The fix returned exit 0 with the proxy visible inside the command. That run used a temporary test.
+
+To run the regression, use a disposable Linux daemon with verified client TLS, the resource limits required by the driver, and the test image already pulled. Its certificate must cover the hostname or IP below. Use a non-loopback address because Go bypasses proxies on loopback. Keep the client directory (`ca.pem`, `cert.pem`, `key.pem`) outside the checkout.
+
+```sh
+SANDBOX_DOCKER_TEST_TLS_HOST=tcp://sandbox.test:2376 \
+SANDBOX_DOCKER_TEST_TLS_DIR=/absolute/path/to/client \
+go test -race -count=1 -v -run '^TestRemoteTLSExecEnv$' ./sandbox/isolate/docker/
+```
+
+The test skips in short mode or with both TLS settings absent. Either setting opts in, so incomplete configuration, an unreachable daemon or a failed control fails the test. It uses runc for trusted test commands by default. Set `SANDBOX_DOCKER_TEST_RUNTIME=runsc` for a configured gVisor daemon. `SANDBOX_DOCKER_TEST_IMAGE` overrides `python:3.13-alpine` and must provide Python 3 and the same shell utilities.
+
+The test logs the client and server versions. It checks that the CLI reaches the daemon directly and fails through a local rejecting proxy. With the same synthetic proxy variables passed to `Exec`, the command must receive their exact values without any further proxy requests. It also checks stdin, empty and multiline values, the 64 KiB scanner boundary, cancellation after startup and reuse after restart. It closes its own instance and volumes through the TLS endpoint. The ordinary Docker conformance tests and the fake CLI tests do not exercise this path.
+
 ## Roadmap
 
 - GCS/S3 workspace backends behind `workspace.Workspace`
