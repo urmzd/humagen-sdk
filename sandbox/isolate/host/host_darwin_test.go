@@ -131,8 +131,7 @@ func TestAllowed(t *testing.T) {
 	f := setup(t)
 	for name, script := range map[string]string{
 		"read and write":    "cat a.txt && echo b > b.txt && mv b.txt c.txt && rm c.txt",
-		"git commit":        "echo more >> a.txt && git add a.txt && " + commit,
-		"git branch":        "git checkout -qb topic && git checkout -q main",
+		"read history":      "echo more >> a.txt && git status --short && git diff --stat && git log --oneline",
 		"temporary files":   `t=$(mktemp) && echo x > "$t"`,
 		"the person volume": "echo x > \"$HOME/x\"",
 	} {
@@ -252,17 +251,15 @@ func TestLinkedWorktree(t *testing.T) {
 	f := setup(t)
 	tree := filepath.Join(f.home, "code", "tree")
 	git(t, f.repo, "worktree", "add", "-q", "-b", "topic", tree)
-	if code, out := f.run(t, tree, "echo more >> a.txt && git add a.txt && "+commit); code != 0 {
-		t.Fatalf("commit in a worktree: exit %d: %s", code, out)
+	if code, out := f.run(t, tree, "git status --short && git log --oneline"); code != 0 {
+		t.Fatalf("reading in a worktree: exit %d: %s", code, out)
 	}
 	common := filepath.Join(f.repo, ".git")
-	record := filepath.Join(common, "worktrees", "tree")
 	for name, script := range map[string]string{
-		"a shared hook":        "echo x > " + filepath.Join(common, "hooks", "pre-commit"),
-		"shared configuration": "echo x >> " + filepath.Join(common, "config"),
-		"the common directory": "echo /tmp > " + filepath.Join(record, "commondir"),
-		"the .git file":        "echo 'gitdir: /tmp' > .git",
-		"the main checkout":    "echo x > " + filepath.Join(f.repo, "a.txt"),
+		"a commit":          "echo more >> a.txt && git add a.txt && " + commit,
+		"a shared hook":     "echo x > " + filepath.Join(common, "hooks", "pre-commit"),
+		"the .git file":     "echo 'gitdir: /tmp' > .git",
+		"the main checkout": "echo x > " + filepath.Join(f.repo, "a.txt"),
 	} {
 		if code, out := f.run(t, tree, script); code == 0 {
 			t.Errorf("%s was allowed: %s", name, out)

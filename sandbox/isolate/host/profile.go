@@ -47,27 +47,24 @@ const base = `(version 1)
 `
 
 // protected are the names no command may write, anywhere it can write at
-// all: what is written under them later runs as the person, unconfined. They
-// cover every writable path, not only the host directories, because a tree
-// built where they did not apply could be moved into place: a rename is
-// judged by the names it moves, never by what is below them.
+// all: what is written under them later runs as the person, unconfined.
 //
-//   - git hooks, configuration that can name programs, the files that say
-//     where a repository keeps them, and the state of a rebase or sequence,
-//     whose todo list git executes;
-//   - a .git entry itself, which if renamed or replaced escapes the rules
-//     above it, and a file named HEAD outside one, which with a config beside
-//     it makes a directory a repository;
+// A rule judges the names an operation gives, never what lies below a moved
+// directory. So each name here is one that nothing a command writes can
+// contain, so that there is never such a tree to move:
+//
+//   - .git, whole. Too much in it runs something (hooks, configuration, a
+//     rebase's todo list, a submodule's record) to open it in part;
+//   - a file named HEAD, without which no directory is a repository, so that
+//     none can be assembled elsewhere;
 //   - the files editors and coding agents run from a project.
 //
 // macOS matches the name the file system holds, so another spelling in
 // another case is refused too.
 var protected = []string{
-	`/\.git/(.*/)?(hooks|rebase-merge|rebase-apply|sequencer)(/|$)`,
-	`/\.git/(.*/)?config(\.worktree)?$`,
-	`/\.git/(.*/)?commondir$`,
-	`/\.git$`,
-	`/\.(claude|codex|vscode|idea|husky)(/|$)`,
+	`/\.git(/|$)`,
+	`/HEAD$`,
+	`/\.(claude|codex|cursor|gemini|vscode|zed|idea|husky)(/|$)`,
 	`/\.mcp\.json$`,
 }
 
@@ -79,9 +76,6 @@ func closed() string {
 	for _, re := range protected {
 		fmt.Fprintf(&b, "(deny file-write* (regex #\"%s\"))\n", re)
 	}
-	b.WriteString(`(deny file-write* (require-all (regex #"/HEAD$") (require-not (regex #"/\.git/"))))` + "\n")
-	// A submodule's or worktree's record moved aside could be edited there.
-	b.WriteString(`(deny file-write-unlink (require-all (vnode-type DIRECTORY) (regex #"/\.git/(.*/)?(modules|worktrees)(/|$)")))` + "\n")
 	return b.String()
 }
 
@@ -198,10 +192,9 @@ func within(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
 }
 
-// worktree lets git work in a linked worktree, whose repository is outside
-// dir: it reads the repository and writes its objects, refs, logs and the
-// worktree's own record, never its hooks or configuration. The repository
-// must name dir back, so a .git file alone opens nothing.
+// worktree lets git read the repository of a linked worktree, which is
+// outside dir. The repository must name dir back, so a .git file alone opens
+// nothing.
 func (p *profile) worktree(dir string) {
 	dotgit := filepath.Join(dir, ".git")
 	record, ok := gitPath(dotgit, "gitdir: ", dir)
@@ -216,16 +209,6 @@ func (p *profile) worktree(dir string) {
 		return
 	}
 	p.allow("file-read*", "subpath", common)
-	for _, sub := range []string{"objects", "refs", "logs"} {
-		p.allow("file-write*", "subpath", filepath.Join(common, sub))
-	}
-	for _, file := range []string{"packed-refs", "packed-refs.lock"} {
-		p.allow("file-write*", "literal", filepath.Join(common, file))
-	}
-	p.allow("file-write*", "subpath", record)
-	for _, file := range []string{"commondir", "gitdir", "config.worktree"} {
-		p.deny("file-write*", "literal", filepath.Join(record, file))
-	}
 }
 
 // hooksPath refuses writes where the repository's configuration says its
