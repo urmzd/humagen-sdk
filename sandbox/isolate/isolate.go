@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -382,6 +383,12 @@ type Command struct {
 	// end this one. Spawn and Process use it for commands that end by
 	// themselves.
 	Detached bool
+	// HostDirs are directories of the host, by absolute path, that the
+	// command reads and writes in place. Only a driver that runs commands
+	// on the host honors them: package isolate/host opens them in its
+	// sandbox, and isolate/local reaches every path already. Other drivers
+	// refuse them with ErrUnsupported.
+	HostDirs []string
 }
 
 // Validate reports whether c is well formed.
@@ -405,6 +412,11 @@ func (c Command) Validate() error {
 	}
 	if c.In != Workload && c.In != Connectors {
 		return fmt.Errorf("%w: unknown compartment %d", ErrInvalidCommand, c.In)
+	}
+	for _, d := range c.HostDirs {
+		if !path.IsAbs(d) || strings.ContainsRune(d, 0) {
+			return fmt.Errorf("%w: host directory %q: want an absolute path", ErrInvalidCommand, d)
+		}
 	}
 	for k, v := range c.Env {
 		if k == "" || strings.ContainsAny(k, "=\x00") || strings.ContainsRune(v, 0) {

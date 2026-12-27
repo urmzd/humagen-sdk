@@ -134,6 +134,9 @@ type Command struct {
 	// out or ctx ends. Without it a driver may end all of them to end this
 	// one.
 	Detached bool
+	// HostDirs are host directories the command works in, for a driver that
+	// runs on the host (isolate.Command.HostDirs).
+	HostDirs []string
 }
 
 // Stdio connects a command's standard streams. Nil Stdin reads as empty;

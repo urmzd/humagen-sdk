@@ -206,7 +206,7 @@ func (e execer) Exec(ctx context.Context, c isolate.Command, s isolate.Stdio) (i
 	if c.In == isolate.Connectors {
 		in = isolation.Connectors
 	}
-	st, err := e.inst.Exec(ctx, isolation.Command{Argv: c.Argv, Env: c.Env, Dir: c.Dir, Timeout: c.Timeout, In: in, Detached: c.Detached},
+	st, err := e.inst.Exec(ctx, isolation.Command{Argv: c.Argv, Env: c.Env, Dir: c.Dir, Timeout: c.Timeout, In: in, Detached: c.Detached, HostDirs: c.HostDirs},
 		isolation.Stdio{Stdin: s.Stdin, Stdout: s.Stdout, Stderr: s.Stderr})
 	return isolate.ExitStatus{Code: st.Code}, err
 }

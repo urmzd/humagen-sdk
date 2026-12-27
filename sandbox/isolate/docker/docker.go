@@ -803,6 +803,9 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	if err := c.Validate(); err != nil {
 		return isolate.ExitStatus{}, err
 	}
+	if len(c.HostDirs) > 0 {
+		return isolate.ExitStatus{}, fmt.Errorf("%w: docker: no host directories", isolate.ErrUnsupported)
+	}
 	for k := range c.Env {
 		if strings.HasPrefix(k, "DOCKER_") {
 			return isolate.ExitStatus{}, fmt.Errorf("%w: docker: env %q: DOCKER_ variables are the CLI's own", isolate.ErrInvalidCommand, k)
