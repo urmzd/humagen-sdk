@@ -346,8 +346,7 @@ func (l *loadSkillTool) Execute(ctx context.Context, args map[string]any) (strin
 	l.t.mu.Unlock()
 
 	var b strings.Builder
-	tag := skillTag(skill)
-	fmt.Fprintf(&b, "<%s name=%q hash=%q>\n%s\n</%s>", tag, skill.Name, skill.Hash, strings.TrimRight(skill.Body, "\n"), tag)
+	b.WriteString(Instructions(skill))
 	if len(skill.Resources) > 0 {
 		fmt.Fprintf(&b, "\n\nResources (read with %s):\n", ReadSkillResourceName)
 		for _, r := range skill.Resources {
@@ -367,6 +366,15 @@ func (l *loadSkillTool) Execute(ctx context.Context, args map[string]any) (strin
 		}
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+// Instructions is a skill's body as load_skill returns it: inside an element
+// that names the skill and that the body cannot close. A host with a loader of
+// its own, or that puts a loaded skill back in front of a later turn, renders
+// it with this so the model reads one form.
+func Instructions(s Skill) string {
+	tag := skillTag(s)
+	return fmt.Sprintf("<%s name=%q hash=%q>\n%s\n</%s>", tag, s.Name, s.Hash, strings.TrimRight(s.Body, "\n"), tag)
 }
 
 // skillTag names the element that wraps a loaded skill body. The name ends

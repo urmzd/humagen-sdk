@@ -1,5 +1,19 @@
 # Changelog
 
+<!-- sr:release 0.91.0 -->
+## 0.91.0 (2026-12-27)
+
+### Features
+
+- hold the request and loaded skills through a compaction (#310) ([0885c52](https://github.com/urmzd/humagen-sdk/commit/0885c5257128b6321e58418dab098599d7d34ccb))
+
+### Misc
+
+- **sandbox**: preserve the remote TLS Docker exec regression (#309) ([9031764](https://github.com/urmzd/humagen-sdk/commit/90317644c3ea624b0cacc5bf7c906bbdaaa424ed))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.90.1...v0.91.0)
+
+
 <!-- sr:release 0.90.1 -->
 ## 0.90.1 (2026-12-24)
 

@@ -149,6 +149,7 @@ import (
 	sdkagent "github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/convert"
 	sdkotel "github.com/urmzd/humagen-sdk/agent/otel"
+	"github.com/urmzd/humagen-sdk/agent/skills"
 	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
 
 	"github.com/urmzd/humagen-sdk/orchestration/event"
@@ -1003,7 +1004,7 @@ func (r *Runner) Run(ctx context.Context, t Turn, emit func(context.Context, eve
 	// could share a cached prefix with.
 	repo := t.Repository
 	if repo != nil {
-		if _, ok := r.tools.Get("use_skill"); !ok {
+		if _, ok := r.tools.Get(skills.LoadSkillName); !ok {
 			withoutSkills := *repo
 			withoutSkills.Skills = nil
 			repo = &withoutSkills

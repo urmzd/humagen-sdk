@@ -391,7 +391,7 @@ Instruction files such as `AGENTS.md` and `CLAUDE.md` are not skills: harnesses 
 | Tier | Delivery |
 | --- | --- |
 | Name and description | The system prompt, up to 50 skills, then a pointer to `search_skills` |
-| Instructions | `load_skill(name)` returns the body and a resource manifest as a tool result |
+| Instructions | `load_skill(name)` returns the body and a resource manifest as a tool result. `skills.Instructions` renders the body the same way for a host with its own loader |
 | Resources | `read_skill_resource(name, path)` returns one listed UTF-8 file, 256 KiB by default |
 
 Snapshots are taken when the catalog is built. Build a new catalog to pick up changes on disk.

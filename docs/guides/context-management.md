@@ -41,8 +41,8 @@ A **turn** is an assistant message with the tool results that answer it, togethe
 | Strategy | Config | Keeps | Model call |
 | --- | --- | --- | --- |
 | `keep_recent` | `KeepTurns` (default 4) | The head, earlier summaries and the last `KeepTurns` turns. The rest is dropped | No |
-| `summary` | `KeepTurns` (default 4), `Threshold` | The head and the last `KeepTurns` turns. Everything between them, earlier summaries included, becomes one summary | Yes, one |
-| `relevant_plus_summary` | `KeepTurns` (default 4), `SelectK` (default 3), `Threshold` | The head, the last `KeepTurns` turns, and the `SelectK` older spans that best match the latest user message by BM25. The rest becomes one summary | Yes, one |
+| `summary` | `KeepTurns` (default 4), `Threshold`, `ExcludeTools`, `KeepRequest` | The head, the last `KeepTurns` turns and what `ExcludeTools` and `KeepRequest` name. Everything else, earlier summaries included, becomes one summary | Yes, one |
+| `relevant_plus_summary` | `KeepTurns` (default 4), `SelectK` (default 3), `Threshold`, `ExcludeTools`, `KeepRequest` | What `summary` keeps, and the `SelectK` older spans that best match the latest user message by BM25. The rest becomes one summary | Yes, one |
 | `clear_tool_results` | `KeepToolResults` (default 3), `ExcludeTools` | Every message. Older tool results are replaced by a stub naming the tool and call | No |
 | `chain` | `Chain`, `TargetTokens` | Whatever its steps keep | When a step makes one |
 | `sliding_window` | `WindowSize` | The system prompt and the last `WindowSize` messages | No |
@@ -52,6 +52,13 @@ A **turn** is an assistant message with the tool results that answer it, togethe
 A summary written by `summary` or `relevant_plus_summary` is a system message that starts with `types.CompactionSummaryPrefix`. Providers read it as context, not as something the user or the model said. A later compaction folds it into the next summary, so a branch holds at most one.
 
 `relevant_plus_summary` ranks with the BM25 ranker of `agent/selector`. A span is one message with the tool results that answer it, so a selected tool call keeps its results. Selected spans are kept verbatim, in their original order, after the summary. The query is the latest user message that is not only tool results.
+
+A summary cannot stand for instructions a model has to follow, or for what it was asked. Two settings of `summary` and `relevant_plus_summary` keep those word for word, after the summary:
+
+- `ExcludeTools` names tools whose results are never summarized. Each is kept with the call it answers. Name `load_skill` here for an agent that loads skills.
+- `KeepRequest` keeps the latest user message. The head holds only the first one, so set it for a run that replays a conversation.
+
+What is held stays in every later request of the run, so hold only what the model must keep. A turn run through `orchestration/turn/native` sets both.
 
 Each strategy is also a Go value that implements `types.CompactionStrategy` and `types.Compactor`: `types.NewKeepRecent(n)`, `&types.Summary{...}`, `&types.RelevantPlusSummary{...}`, `types.NewClearToolResultsCompactor(...)` and `types.Chain{...}`. `CompactConfig.ToStrategy()` builds one from a config.
 
