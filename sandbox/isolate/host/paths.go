@@ -78,3 +78,13 @@ func within(path, dir string) bool {
 	path, dir = strings.ToLower(path), strings.ToLower(dir)
 	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
 }
+
+// above are the directories between path and dir. None may be moved aside,
+// edited where no rule names it, and moved back.
+func above(path, dir string) []string {
+	var out []string
+	for up := filepath.Dir(path); up != dir && within(up, dir); up = filepath.Dir(up) {
+		out = append(out, up)
+	}
+	return out
+}

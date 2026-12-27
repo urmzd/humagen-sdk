@@ -93,16 +93,6 @@ func (p *profile) deny(ops, filter, path string) {
 	fmt.Fprintf(&p.rules, "(deny %s (%s %s))\n", ops, filter, p.param(path))
 }
 
-// above are the directories between path and dir. None may be moved aside,
-// edited where no rule names it, and moved back.
-func above(path, dir string) []string {
-	var out []string
-	for up := filepath.Dir(path); up != dir && within(up, dir); up = filepath.Dir(up) {
-		out = append(out, up)
-	}
-	return out
-}
-
 // guard refuses writes to what g names, and moving a directory above one.
 func (p *profile) guard(dir string, g guarded) {
 	kept := map[string]bool{}

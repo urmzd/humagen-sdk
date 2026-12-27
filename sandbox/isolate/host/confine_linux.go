@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,9 @@ import (
 
 // bwrap is named by its path: a PATH lookup could find another.
 const bwrap = "/usr/bin/bwrap"
+
+// readOnly is bubblewrap's flag for a mount nothing writes.
+const readOnly = "--ro-bind"
 
 // maxEntries bounds the walk of a host directory, before and after each
 // command. A larger one is refused rather than left partly looked at.
@@ -181,6 +185,35 @@ func (b *before) sweep(dir string, found func(path string)) error {
 	return errors.Join(errs...)
 }
 
+// pinned mounts each path read-only, and every directory between it and dir
+// onto itself: a mount point cannot be moved aside, edited elsewhere and
+// replaced. Parents come first, since a later mount covers an earlier one.
+func pinned(dir string, mounts []string) []string {
+	kind := map[string]string{}
+	for _, path := range mounts {
+		for _, up := range above(path, dir) {
+			if kind[up] == "" {
+				kind[up] = "--bind"
+			}
+		}
+		kind[path] = readOnly
+	}
+	// Nothing below a read-only directory is opened again.
+	for path := range kind {
+		for _, up := range above(path, dir) {
+			if kind[up] == readOnly {
+				kind[path] = readOnly
+			}
+		}
+	}
+	var argv []string
+	// In order of name, a directory comes before what is in it.
+	for _, path := range slices.Sorted(maps.Keys(kind)) {
+		argv = append(argv, kind[path], path, path)
+	}
+	return argv
+}
+
 // confine is the argv that runs c under bubblewrap, its environment, and what
 // to do once it has ended.
 func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error) {
@@ -199,7 +232,7 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 	}
 	add("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp")
 	for _, path := range i.read {
-		add("--ro-bind", path, path)
+		add(readOnly, path, path)
 	}
 	// What a readable path holds of the denied ones is covered.
 	for _, path := range i.denied {
@@ -220,14 +253,14 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 		}
 	}
 	project := filepath.Join(i.root, "project")
-	add("--ro-bind", project, project)
+	add(readOnly, project, project)
 	for _, dir := range writableDirs {
 		path := filepath.Join(i.root, dir)
 		add("--bind", path, path)
 	}
 
 	was := &before{entries: map[inode]bool{}, links: map[string]string{}}
-	above := false // whether git finds a repository above a directory
+	inRepo := false // whether git finds a repository above a directory
 	// Every directory is opened before anything in one is closed: a later
 	// mount covers an earlier one, and one directory may be inside another.
 	var opened []string
@@ -238,8 +271,8 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 		}
 		_, paths := readable(dir)
 		for _, path := range paths {
-			add("--ro-bind", path, path)
-			above = true
+			add(readOnly, path, path)
+			inRepo = true
 		}
 		add("--bind", dir, dir)
 		opened = append(opened, dir)
@@ -249,9 +282,7 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("%w: host: %w", isolate.ErrUnsupported, err)
 		}
-		for _, path := range mounts {
-			add("--ro-bind", path, path)
-		}
+		argv = append(argv, pinned(dir, mounts)...)
 	}
 
 	work := filepath.Join(i.root, "work", filepath.FromSlash(c.Dir))
@@ -261,7 +292,7 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 	}
 	// The directory is a mount of its own, where git would stop looking.
 	const across = "GIT_DISCOVERY_ACROSS_FILESYSTEM"
-	if _, set := c.Env[across]; above && !set {
+	if _, set := c.Env[across]; inRepo && !set {
 		env = append(env, across+"=1")
 	}
 	add("--chdir", work, "--")
