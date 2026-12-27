@@ -432,7 +432,10 @@ before the next model call fold into one. A request is live only: it is not
 recorded in the ledger, and one made while the run is queued, parked, between
 attempts or over does nothing, because the turn it would compact is not the
 one that runs. A turn with nothing older than `KeepTurns` turns has nothing to
-summarize, and a request then does nothing either. `run.context.compacted.v1` is
+summarize, and a request then does nothing either. A compaction never folds in
+the turn's own request or a skill the turn loaded with `load_skill`
+([ADR 0052](../adrs/0052-hold-the-request-and-loaded-skills-through-a-compaction.md)).
+`run.context.compacted.v1` is
 published for every compaction, budgeted ones included, and is opt-in like
 `run.usage`.
 

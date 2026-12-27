@@ -297,6 +297,35 @@ func keepTurns(n int) int {
 	return n
 }
 
+// held reports, for each span of older messages, whether a summary must
+// leave it verbatim: it answers a call of one of tools, or keepRequest is set
+// and it is the latest message a person sent.
+func held(entries []CompactEntry, spans [][]int, tools []string, keepRequest bool) []bool {
+	out := make([]bool, len(spans))
+	if len(tools) > 0 {
+		names := toolCallNames(EntryMessages(entries))
+		for i, s := range spans {
+			out[i] = slices.ContainsFunc(s, func(p int) bool {
+				return slices.ContainsFunc(toolResults(entries[p].Message), func(r ToolResultPart) bool {
+					return slices.Contains(tools, names[r.CallID])
+				})
+			})
+		}
+	}
+	if keepRequest {
+		request := -1
+		for p, e := range entries {
+			if um, ok := e.Message.(UserMessage); ok && !hasToolResult(um) {
+				request = p
+			}
+		}
+		for i, s := range spans {
+			out[i] = out[i] || slices.Contains(s, request)
+		}
+	}
+	return out
+}
+
 // ── KeepRecent ───────────────────────────────────────────────────────
 
 // KeepRecent keeps the system prompt, the original task, earlier summaries
@@ -337,12 +366,15 @@ func (k *KeepRecent) Compact(ctx context.Context, messages []Message, provider P
 // Summary keeps the system prompt, the original task and the last KeepTurns
 // turns, and replaces everything between them, earlier summaries included,
 // with one summary written by the request's provider. The summary is a
-// system message.
+// system message. What ExcludeTools and KeepRequest name is kept verbatim
+// after the summary, marked as selected.
 type Summary struct {
 	KeepTurns int // recent turns kept (default 4)
 	// Threshold is the message count, not counting summaries, above which
 	// the strategy runs on its own. Zero runs it only when forced.
-	Threshold int
+	Threshold    int
+	ExcludeTools []string // as CompactConfig.ExcludeTools
+	KeepRequest  bool     // as CompactConfig.KeepRequest
 }
 
 // Name implements CompactionStrategy.
@@ -359,7 +391,22 @@ func (s *Summary) CompactEntries(ctx context.Context, req CompactRequest) (Compa
 		return CompactResult{Entries: req.Entries}, nil
 	}
 	old, recent := l.turns[:len(l.turns)-n], l.turns[len(l.turns)-n:]
-	return summarizeSpan(ctx, req, s.Name(), l, nil, slices.Concat(l.summaries, flatten(old)), flatten(recent))
+	spans := units(req.Entries, old)
+	hold := held(req.Entries, spans, s.ExcludeTools, s.KeepRequest)
+	var kept, rest []int
+	for i, span := range spans {
+		if hold[i] {
+			kept = append(kept, span...)
+		} else {
+			rest = append(rest, span...)
+		}
+	}
+	if len(rest) == 0 {
+		// Everything older is held, and a summary of a summary alone
+		// recovers nothing.
+		return CompactResult{Entries: req.Entries}, nil
+	}
+	return summarizeSpan(ctx, req, s.Name(), l, kept, slices.Concat(l.summaries, rest), flatten(recent))
 }
 
 // Compact implements Compactor.
@@ -454,11 +501,14 @@ func Summarize(ctx context.Context, provider Provider, msgs []Message) (string, 
 // RelevantPlusSummary keeps the system prompt, the original task and the
 // last KeepTurns turns. From the older turns it keeps, verbatim, the K spans
 // most relevant to the request's Query by BM25, each a message with the tool
-// results that answer it. It summarizes the rest.
+// results that answer it. It summarizes the rest. What ExcludeTools and
+// KeepRequest name is kept too, and does not count toward K.
 type RelevantPlusSummary struct {
-	KeepTurns int // recent turns kept (default 4)
-	K         int // older spans selected (default 3)
-	Threshold int // as Summary.Threshold
+	KeepTurns    int      // recent turns kept (default 4)
+	K            int      // older spans selected (default 3)
+	Threshold    int      // as Summary.Threshold
+	ExcludeTools []string // as CompactConfig.ExcludeTools
+	KeepRequest  bool     // as CompactConfig.KeepRequest
 }
 
 // Name implements CompactionStrategy.
@@ -481,11 +531,15 @@ func (r *RelevantPlusSummary) CompactEntries(ctx context.Context, req CompactReq
 		k = DefaultSelectK
 	}
 	chosen := map[int]bool{}
-	if req.Query != "" {
-		ids := make([]int, len(spans))
-		for i := range spans {
-			ids[i] = i
+	var ids []int
+	for i, hold := range held(req.Entries, spans, r.ExcludeTools, r.KeepRequest) {
+		if hold {
+			chosen[i] = true
+		} else {
+			ids = append(ids, i)
 		}
+	}
+	if req.Query != "" {
 		bm := rank.NewBM25(func(i int) string { return MessagesToText(EntryMessages(pick(req.Entries, spans[i]))) })
 		hits, err := bm.Select(ctx, req.Query, ids, k)
 		if err != nil && ctx.Err() != nil {

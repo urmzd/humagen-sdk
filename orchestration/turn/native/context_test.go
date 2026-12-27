@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/urmzd/humagen-sdk/agent/agenttest"
+	"github.com/urmzd/humagen-sdk/agent/skills"
 	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
 	ragtypes "github.com/urmzd/humagen-sdk/rag/types"
 
@@ -26,6 +27,8 @@ import (
 // spend a request on a summary.
 type loopProvider struct {
 	turns int
+	// first, when set, is the tool the first turn calls in place of lookup.
+	first string
 	// usage, when set, is reported on every call.
 	usage *sdktypes.UsageDelta
 
@@ -46,7 +49,11 @@ func (p *loopProvider) Stream(_ context.Context, req sdktypes.Request) (<-chan s
 	case isSummaryRequest(req):
 		out = append(out, agenttest.TextResponse("the earlier lookups, summarized")...)
 	case p.model() <= p.turns:
-		out = append(out, agenttest.ToolCallResponse(fmt.Sprintf("call-%d-%d", p.model(), done), "lookup", map[string]any{"n": p.model()})...)
+		tool := "lookup"
+		if p.first != "" && p.model() == 1 {
+			tool = p.first
+		}
+		out = append(out, agenttest.ToolCallResponse(fmt.Sprintf("call-%d-%d", p.model(), done), tool, map[string]any{"n": p.model()})...)
 	default:
 		out = append(out, agenttest.TextResponse("done")...)
 	}
@@ -266,6 +273,43 @@ func TestCompactionIsTheOnlyPlaceTheRequestPrefixChanges(t *testing.T) {
 // A durable run that is executed again must compact at the same call and cut
 // at the same place, or the two executions would send the model different
 // conversations. Nothing but the history may enter the decision.
+// A long turn in a long thread is compacted more than once. What it was
+// asked, with whatever came with the request, and the skill it loaded are
+// still there word for word at its last call.
+func TestCompactionHoldsTheRequestAndALoadedSkill(t *testing.T) {
+	t.Parallel()
+	const request, rules = "Follow the $review skill: check the totals.", "Rule one: cite every number."
+	p := &loopProvider{turns: 14, first: skills.LoadSkillName}
+	rev := offlineRevision(1, "You look things up.")
+	rev.Spec.Tools = []string{"lookup", skills.LoadSkillName}
+	load := &agenttest.MockTool{
+		Def:    sdktypes.ToolDef{Name: skills.LoadSkillName, Parameters: sdktypes.ParameterSchema{Type: "object"}},
+		Result: skills.Instructions(skills.Skill{SkillMeta: skills.SkillMeta{Name: "totals"}, Body: rules}),
+	}
+	r, err := native.New(rev,
+		native.WithProvider(native.ProviderOffline, func(native.Spec) (sdktypes.Provider, error) { return p, nil }),
+		native.WithTools(native.StaticTools(lookupTool("lookup"), load)),
+		native.WithMaxIter(p.turns+5),
+		native.WithCompaction(native.Compaction{MaxInputTokens: 900, KeepTurns: 2}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, res := collect(t, r, native.Turn{Text: request, History: []native.Message{
+		{Role: native.RoleUser, Text: "Good morning"}, {Role: native.RoleAssistant, Text: "Good morning."},
+	}})
+	if res.Text != "done" || len(res.Compactions) < 2 {
+		t.Fatalf("answered %q after %d compactions, want at least 2", res.Text, len(res.Compactions))
+	}
+	calls := p.calls()
+	last := renderMessages(calls[len(calls)-1].Messages.All())
+	for _, held := range []string{request, rules} {
+		if n := strings.Count(last, held); n != 1 {
+			t.Errorf("the last call holds %q %d times:\n%s", held, n, last)
+		}
+	}
+}
+
 func TestCompactionDecisionsRepeatExactly(t *testing.T) {
 	t.Parallel()
 

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	sdkagent "github.com/urmzd/humagen-sdk/agent"
+	"github.com/urmzd/humagen-sdk/agent/skills"
 	sdktypes "github.com/urmzd/humagen-sdk/agent/types"
 
 	"github.com/urmzd/humagen-sdk/orchestration/event"
@@ -106,13 +107,17 @@ func (c Compaction) keepTurns() int {
 // the end, so where it cuts depends on the shape of the history and nothing
 // else.
 //
-// A turn that replays a thread (Turn.History) changes what "the original
-// request" is. The message the strategy always keeps is the first one after
-// the system prompt, which is then the oldest message of the thread; the
-// turn's own request is the newest turn and survives only as one of the last
-// KeepTurns. A turn that both replays history and runs more than KeepTurns
-// tool calls past its budget can therefore have its request, retrieved
-// passages included, folded into the summary.
+// A turn that replays a thread (Turn.History) or is given repository guidance
+// changes what "the original request" is. The message the strategy always
+// keeps is the first one after the system prompt, which is then the oldest
+// message of the thread, or the guidance. The turn's own request comes later,
+// so KeepRequest holds it: what the turn was asked, with its retrieved
+// passages and the skills it was sent, stays word for word however many tool
+// calls follow.
+//
+// A skill the turn loaded is held the same way. Its instructions are the
+// result of a load_skill call, and a summary of them is not something a model
+// can follow.
 //
 // Threshold is left at zero so the strategy's own message-count rule never
 // fires: the token budget is the only trigger.
@@ -124,6 +129,8 @@ func (c Compaction) config() *sdktypes.CompactConfig {
 		Strategy:       sdktypes.CompactSummary,
 		MaxInputTokens: c.budget(),
 		KeepTurns:      c.keepTurns(),
+		ExcludeTools:   []string{skills.LoadSkillName},
+		KeepRequest:    true,
 	}
 }
 
@@ -135,7 +142,8 @@ func (c Compaction) config() *sdktypes.CompactConfig {
 // Between compactions every model call sends the previous call's request plus
 // the messages added since, byte for byte, so a prefix cache reads all of it.
 // A compaction is the one exception. It replaces the turns older than the last
-// KeepTurns with a single summary and leaves the system prompt, the tool
+// KeepTurns, but for the turn's own request and the skills it loaded, with a
+// single summary and leaves the system prompt, the tool
 // definitions, and the original request untouched, so that much of the prefix
 // survives even the rewrite. The summary is then part of the history like any
 // other message and stays fixed until the next compaction.
