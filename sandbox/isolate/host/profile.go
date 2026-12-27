@@ -153,8 +153,13 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, error) {
 		}
 		p.allow("file-read* file-write*", "subpath", dir)
 		p.deny("file-write-unlink", "literal", dir)
-		for _, path := range readable(dir) {
+		top, paths := readable(dir)
+		for _, path := range paths {
 			p.allow("file-read*", "subpath", path)
+		}
+		if top != "" && top != dir {
+			// Git enters it, and opens it to learn its path.
+			p.allow("file-read*", "literal", top)
 		}
 		g, err := guard(dir)
 		if err != nil {

@@ -222,30 +222,31 @@ func follow(path string) (string, []string) {
 
 // readable are the paths outside dir that git needs to read the repository
 // dir is in: all of a linked worktree's, or of the working tree dir is below.
-func readable(dir string) []string {
+// top is that working tree, whose files beside dir are not among them.
+func readable(dir string) (top string, paths []string) {
 	home, err := homeDir()
 	if err != nil {
-		return nil
+		return "", nil
 	}
-	top := dir
+	top = dir
 	for {
 		if _, err := os.Lstat(filepath.Join(top, ".git")); err == nil {
 			break
 		}
 		if top == filepath.Dir(top) {
-			return nil
+			return "", nil
 		}
 		top = filepath.Dir(top)
 	}
 	// A repository of the home directory is not the session's to read.
 	if within(home, top) {
-		return nil
+		return "", nil
 	}
 	dotgit := filepath.Join(top, ".git")
 	var out []string
 	switch info, err := os.Lstat(dotgit); {
 	case err != nil:
-		return nil
+		return "", nil
 	case info.IsDir():
 		out = append(out, dotgit)
 	default:
@@ -254,7 +255,7 @@ func readable(dir string) []string {
 			repo = record
 		}
 		if repo == "" {
-			return nil
+			return "", nil
 		}
 		out = append(out, dotgit, repo)
 	}
@@ -273,7 +274,7 @@ func readable(dir string) []string {
 			outside = append(outside, path)
 		}
 	}
-	return outside
+	return top, outside
 }
 
 // linkedRepository is the repository of the linked worktree at top, or empty.
