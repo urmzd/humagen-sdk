@@ -552,7 +552,9 @@ func TestSpawnedLargeResultByReference(t *testing.T) {
 	if run.err != nil {
 		t.Fatal(run.err)
 	}
-	msg := lastUserText(parent, 2)
+	// A fast child is injected before the parent's second request, a slow one
+	// at the finish of that turn. The last request holds the result either way.
+	msg := lastUserText(parent, parent.CallCount()-1)
 	if strings.Contains(msg, big) || !strings.Contains(msg, uri) || !strings.Contains(msg, `iterations="1"`) {
 		t.Fatalf("injected %d bytes:\n%.400s", len(msg), msg)
 	}
