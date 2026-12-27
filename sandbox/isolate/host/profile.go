@@ -3,7 +3,6 @@ package host
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -59,8 +58,10 @@ const base = `(version 1)
 //     none can be assembled elsewhere;
 //   - the files editors and coding agents run from a project.
 //
-// macOS matches the name the file system holds, so another spelling in
-// another case is refused too.
+// Another spelling in another case is refused too.
+//
+// A repository under another name than .git, and hooks kept in the working
+// tree, are found before each command instead (guard).
 var protected = []string{
 	`/\.git(/|$)`,
 	`/HEAD$`,
@@ -74,7 +75,9 @@ func closed() string {
 	var b strings.Builder
 	b.WriteString("(deny file-clone)\n")
 	for _, re := range protected {
-		fmt.Fprintf(&b, "(deny file-write* (regex #\"%s\"))\n", re)
+		// A rule sees a new name as the command spells it, and the usual
+		// macOS file system then finds it under any spelling.
+		fmt.Fprintf(&b, "(deny file-write* (regex #\"%s\"))\n", anyCase(re))
 	}
 	return b.String()
 }
@@ -107,6 +110,27 @@ func (p *profile) deny(ops, filter, path string) {
 	fmt.Fprintf(&p.rules, "(deny %s (%s %s))\n", ops, filter, p.param(path))
 }
 
+// guard refuses writes to what g names, and moving a directory above one.
+func (p *profile) guard(dir string, g guarded) {
+	kept := map[string]bool{}
+	keep := func(path string) {
+		for _, up := range above(path, dir) {
+			if !kept[up] {
+				kept[up] = true
+				p.deny("file-write-unlink", "literal", up)
+			}
+		}
+	}
+	for _, path := range g.whole {
+		p.deny("file-write*", "subpath", path)
+		keep(path)
+	}
+	for _, path := range g.turns {
+		p.deny("file-write*", "literal", path)
+		keep(path)
+	}
+}
+
 // confine is the argv that runs c under its profile, and its environment.
 func (i *instance) confine(c isolate.Command) ([]string, []string, error) {
 	p := &profile{seen: map[string]bool{}}
@@ -129,8 +153,14 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, error) {
 		}
 		p.allow("file-read* file-write*", "subpath", dir)
 		p.deny("file-write-unlink", "literal", dir)
-		p.worktree(dir)
-		p.hooksPath(dir)
+		for _, path := range readable(dir) {
+			p.allow("file-read*", "subpath", path)
+		}
+		g, err := guard(dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		p.guard(dir, g)
 	}
 	p.rules.WriteString(closed())
 	if i.loopback {
@@ -196,73 +226,4 @@ func (i *instance) hostDir(raw string) (string, error) {
 func within(path, dir string) bool {
 	path, dir = strings.ToLower(path), strings.ToLower(dir)
 	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
-}
-
-// worktree lets git read the repository of a linked worktree, which is
-// outside dir. The repository must name dir back, so a .git file alone opens
-// nothing.
-func (p *profile) worktree(dir string) {
-	dotgit := filepath.Join(dir, ".git")
-	record, ok := gitPath(dotgit, "gitdir: ", dir)
-	if !ok {
-		return
-	}
-	common, ok := gitPath(filepath.Join(record, "commondir"), "", record)
-	if !ok || filepath.Dir(record) != filepath.Join(common, "worktrees") {
-		return
-	}
-	if back, ok := gitPath(filepath.Join(record, "gitdir"), "", record); !ok || !strings.EqualFold(back, dotgit) {
-		return
-	}
-	p.allow("file-read*", "subpath", common)
-}
-
-// configuredHooks is where the repository's configuration says its hooks
-// are, or empty. Git only reads configuration to answer this.
-func configuredHooks(dir string) string {
-	cmd := exec.Command("git", "-C", dir, "config", "--path", "--get", "core.hooksPath") //nolint:gosec // dir is the caller's own directory
-	out, err := cmd.Output()
-	path := strings.TrimRight(string(out), "\n")
-	if err != nil || path == "" {
-		return ""
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
-	}
-	return resolved(path)
-}
-
-// hooksPath refuses writes to the configured hooks, when they are in the
-// working tree.
-func (p *profile) hooksPath(dir string) {
-	path := configuredHooks(dir)
-	if path == "" {
-		return
-	}
-	p.deny("file-write*", "subpath", path)
-	// Nor may a directory above it be moved aside, edited and moved back.
-	for up := filepath.Dir(path); up != dir && within(up, dir); up = filepath.Dir(up) {
-		p.deny("file-write-unlink", "literal", up)
-	}
-}
-
-// gitPath reads the path a git pointer file holds, relative to base.
-func gitPath(file, prefix, base string) (string, bool) {
-	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
-		return "", false
-	}
-	raw, err := os.ReadFile(file) //nolint:gosec // a repository file of a directory the caller named
-	if err != nil {
-		return "", false
-	}
-	path, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), prefix)
-	if !ok || path == "" {
-		return "", false
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(base, path)
-	}
-	// The last element may be a file; resolve what exists.
-	resolved, err := filepath.EvalSymlinks(path)
-	return resolved, err == nil
 }

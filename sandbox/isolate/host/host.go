@@ -5,15 +5,22 @@
 // A command may write its instance's work, person, temporary and socket
 // directories and the host directories the command names
 // (isolate.Command.HostDirs). It may read those, the project directory,
-// system and toolchain paths and Driver.Read. It has no network unless Driver.Loopback opens
-// this machine's own, and it sees no
-// process outside its own sandbox. It can read a repository and write nothing
-// in .git, nor a file named HEAD, nor the files editors and coding agents run
-// from a project, and it cannot clone files. So git add, commit, checkout,
-// init and clone are refused: a host that wants them asks a person to run
-// them outside. A build script, a Makefile or anything else a person chooses
-// to run from the directory is theirs to read first. Everything else is
-// refused.
+// system and toolchain paths and Driver.Read. It has no network unless
+// Driver.Loopback opens this machine's own, and it sees no process outside
+// its own sandbox. Everything else is refused.
+//
+// It can read the repository a host directory is in, history included, and
+// write nothing git runs from: .git, a file named HEAD, a repository kept
+// under another name, and the hooks core.hooksPath names, in the host
+// directory's repository and in those below it. Nor may it write the files
+// editors and coding agents run from a project, what a link by such a name
+// leads to, or clone files. So git add, commit, checkout, init and clone are
+// refused: a host that wants them asks a person to run them outside. A command
+// does not start where git cannot say which hooks a repository runs.
+//
+// What stays the person's to read before they run it: a build script, a
+// Makefile, and anything else in the directory that a repository's
+// configuration names, such as an included file or a filter.
 //
 // What it cannot do, and so refuses (isolate.ErrUnsupported): a connectors
 // compartment, a user of the spec's choosing, a proxy, and detached commands,
@@ -106,7 +113,7 @@ func (d Driver) Start(ctx context.Context, spec isolate.Spec) (isolate.Instance,
 	}
 	inst := &instance{id: id, root: made, denied: denied, loopback: d.Loopback, done: make(chan struct{})}
 	if err := inst.layout(d.Read); err != nil {
-		_ = inst.remove()
+		_ = inst.Close(ctx)
 		return nil, fmt.Errorf("%w: host: %w", isolate.ErrStart, err)
 	}
 	// Prove the sandbox applies before anyone relies on it: it does not,
@@ -124,6 +131,7 @@ var secretDirs = []string{
 	".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".netrc", ".npmrc",
 	".config/gcloud", ".config/gh", ".config/op", ".config/humagen", ".config/anthropic",
 	".claude", ".codex", "Library/Keychains",
+	".git-credentials", ".config/git/credentials", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc",
 }
 
 // denied are the paths no command reaches, with links resolved.
@@ -174,8 +182,9 @@ type instance struct {
 	closed  bool
 	running sync.WaitGroup
 	done    chan struct{} // closed by Close: cancels running commands
-	once    sync.Once
-	err     error
+
+	closeMu sync.Mutex
+	cleaned bool
 }
 
 // writableDirs are the instance's own directories a command may write.
@@ -326,27 +335,37 @@ func streams(s isolate.Stdio) (io.Writer, io.Writer) {
 	return out, errw
 }
 
-// Close implements isolate.Instance.
+// Close implements isolate.Instance. A Close that failed to remove the
+// instance's directory tries again when it is called again.
 func (i *instance) Close(context.Context) error {
-	i.once.Do(func() {
-		i.mu.Lock()
-		i.closed = true
-		i.mu.Unlock()
+	i.closeMu.Lock()
+	defer i.closeMu.Unlock()
+	if i.cleaned {
+		return nil
+	}
+	i.mu.Lock()
+	first := !i.closed
+	i.closed = true
+	i.mu.Unlock()
+	var err error
+	if first {
 		close(i.done)
 		i.running.Wait()
-		if err := i.remove(); err != nil {
-			i.err = fmt.Errorf("isolate: host: close %s: %w", i.id, err)
-		}
-	})
-	return i.err
+		err = i.closeFiles()
+	}
+	if err = errors.Join(err, os.RemoveAll(i.root)); err != nil {
+		return fmt.Errorf("isolate: host: close %s: %w", i.id, err)
+	}
+	i.cleaned = true
+	return nil
 }
 
-func (i *instance) remove() error {
+func (i *instance) closeFiles() error {
 	var errs []error
 	for _, w := range []*workspace.Local{i.files, i.project, i.me} {
 		if w != nil {
 			errs = append(errs, w.Close())
 		}
 	}
-	return errors.Join(append(errs, os.RemoveAll(i.root))...)
+	return errors.Join(errs...)
 }

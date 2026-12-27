@@ -1,0 +1,324 @@
+package host
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/urmzd/humagen-sdk/sandbox/isolate"
+)
+
+// guarded are the places below a host directory that later run as the person,
+// unconfined, and that no protected name covers.
+type guarded struct {
+	// whole are paths nothing is written in: a repository kept under another
+	// name than .git, the hooks a configuration names, and what a link with a
+	// protected name leads to.
+	whole []string
+	// turns are the names on the way to one that are links, or not there
+	// yet. Another link in such a place would lead git elsewhere.
+	turns []string
+}
+
+// guard finds what git would run from in the repositories in dir, and in
+// those dir is in, and what protected links in dir lead to. It fails when git
+// cannot say where a repository's hooks are, since nothing would then protect
+// them.
+//
+// It looks below every directory but node_modules, which package managers
+// fill without repositories.
+func guard(dir string) (guarded, error) {
+	g := guarded{}
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
+	tree := err == nil // whether dir is in a working tree below up
+	for at := dir; at != filepath.Dir(at); at = filepath.Dir(at) {
+		up := filepath.Dir(at)
+		// A working tree may be kept in a bare repository's directory, and
+		// is then no part of it.
+		if isRepository(up) && (!tree || strings.EqualFold(filepath.Base(at), "hooks")) {
+			g.whole = append(g.whole, dir)
+		}
+		if _, err := os.Lstat(filepath.Join(up, ".git")); err == nil {
+			tree = true
+			if err := g.checkout(dir, up); err != nil {
+				return guarded{}, err
+			}
+		}
+	}
+	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		// What the person cannot list, or has just removed, no command writes.
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if d.Type()&fs.ModeSymlink != 0 && isProtected(path) {
+			g.add(dir, path)
+		}
+		switch {
+		case strings.EqualFold(d.Name(), ".git"):
+			if err := g.checkout(dir, filepath.Dir(path)); err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+		case strings.EqualFold(d.Name(), "HEAD") && !d.IsDir() && isRepository(filepath.Dir(path)):
+			repo := filepath.Dir(path)
+			g.add(dir, repo)
+			if err := g.hooks(dir, repo); err != nil {
+				return err
+			}
+			return filepath.SkipDir // the rest of the repository
+		case d.IsDir() && d.Name() == "node_modules":
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	if err != nil {
+		return guarded{}, fmt.Errorf("%w: host: %w", isolate.ErrUnsupported, err)
+	}
+	return g, nil
+}
+
+// isRepository reports whether git takes dir for a repository.
+func isRepository(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(dir, "commondir")); err == nil {
+		return true
+	}
+	for _, name := range []string{"objects", "refs"} {
+		if info, err := os.Stat(filepath.Join(dir, name)); err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+// checkout adds the repository of the working tree at top, and its hooks.
+func (g *guarded) checkout(dir, top string) error {
+	dotgit := filepath.Join(top, ".git")
+	g.add(dir, dotgit)
+	if named, ok := pointer(dotgit, "gitdir: ", top); ok {
+		g.add(dir, named)
+		record, err := filepath.EvalSymlinks(named)
+		if err != nil {
+			return nil // it leads nowhere, so git runs nothing here
+		}
+		if common, ok := gitPath(filepath.Join(record, "commondir"), "", record); ok {
+			g.add(dir, common)
+		}
+	}
+	return g.hooks(dir, top)
+}
+
+// hooks adds the hooks the configuration read in top names, if any.
+func (g *guarded) hooks(dir, top string) error {
+	path, err := configuredHooks(top)
+	if err != nil || path == "" {
+		return err
+	}
+	if end, _ := follow(path); within(dir, end) {
+		g.whole = append(g.whole, dir) // dir is in the hooks
+	}
+	g.add(dir, path)
+	return nil
+}
+
+// add guards path, where it is in dir. What a protected name covers already
+// stays with that name's rule.
+func (g *guarded) add(dir, path string) {
+	end, turns := follow(path)
+	if within(end, dir) && !isProtected(end) {
+		g.whole = append(g.whole, end)
+	}
+	for _, turn := range turns {
+		if within(turn, dir) && !isProtected(turn) {
+			g.turns = append(g.turns, turn)
+		}
+	}
+}
+
+// above are the directories between path and dir. None may be moved aside,
+// edited where no rule names it, and moved back.
+func above(path, dir string) []string {
+	var out []string
+	for up := filepath.Dir(path); up != dir && within(up, dir); up = filepath.Dir(up) {
+		out = append(out, up)
+	}
+	return out
+}
+
+// configuredHooks is where the configuration of the repository at top says
+// its hooks are, or empty. Git only reads configuration to answer this.
+func configuredHooks(top string) (string, error) {
+	cmd := exec.Command("git", "-C", top, "config", "--path", "--get", "core.hooksPath") //nolint:gosec // top is in the caller's own directory, or holds it
+	// Some would name another repository, and a trace would look like an error.
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if name != "GIT_DIR" && name != "GIT_WORK_TREE" && name != "GIT_COMMON_DIR" && !strings.HasPrefix(name, "GIT_TRACE") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	out, err := cmd.Output()
+	// Git says "not set" with this code and no message. The git macOS has
+	// before its developer tools are installed uses the code with one.
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 && len(exit.Stderr) == 0 {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("%w: host: git cannot say where the hooks of %s are: %w", isolate.ErrUnsupported, top, err)
+	}
+	path := strings.TrimRight(string(out), "\n")
+	if path != "" && !filepath.IsAbs(path) {
+		path = filepath.Join(top, path)
+	}
+	return path, nil
+}
+
+// maxLinks is how many links follow takes before it stops, as a system does.
+const maxLinks = 40
+
+// follow is where path leads, and each name on the way that is a link or is
+// not there yet.
+func follow(path string) (string, []string) {
+	split := func(p string) []string { return strings.Split(filepath.Clean(p), "/") }
+	at, rest := "/", split(path)
+	var turns []string
+	for links := 0; len(rest) > 0; {
+		name := rest[0]
+		rest = rest[1:]
+		if name == "" || name == "." {
+			continue
+		}
+		next := filepath.Join(at, name)
+		info, err := os.Lstat(next)
+		if err == nil && info.Mode()&fs.ModeSymlink != 0 && links < maxLinks {
+			if to, err := os.Readlink(next); err == nil {
+				links++
+				turns = append(turns, next)
+				if filepath.IsAbs(to) {
+					at = "/"
+				}
+				rest = append(split(to), rest...)
+				continue
+			}
+		}
+		if err != nil {
+			turns = append(turns, next)
+		}
+		at = next
+	}
+	return at, turns
+}
+
+// readable are the paths outside dir that git needs to read the repository
+// dir is in: all of a linked worktree's, or of the working tree dir is below.
+func readable(dir string) []string {
+	home, err := homeDir()
+	if err != nil {
+		return nil
+	}
+	top := dir
+	for {
+		if _, err := os.Lstat(filepath.Join(top, ".git")); err == nil {
+			break
+		}
+		if top == filepath.Dir(top) {
+			return nil
+		}
+		top = filepath.Dir(top)
+	}
+	// A repository of the home directory is not the session's to read.
+	if within(home, top) {
+		return nil
+	}
+	dotgit := filepath.Join(top, ".git")
+	var out []string
+	switch info, err := os.Lstat(dotgit); {
+	case err != nil:
+		return nil
+	case info.IsDir():
+		out = append(out, dotgit)
+	default:
+		repo := linkedRepository(top)
+		if record, ok := gitPath(dotgit, "gitdir: ", top); repo == "" && ok && within(record, top) {
+			repo = record
+		}
+		if repo == "" {
+			return nil
+		}
+		out = append(out, dotgit, repo)
+	}
+	// Without these, git would call an ignored file new.
+	for up := dir; up != top; {
+		up = filepath.Dir(up)
+		for _, name := range []string{".gitignore", ".gitattributes"} {
+			if info, err := os.Lstat(filepath.Join(up, name)); err == nil && info.Mode().IsRegular() {
+				out = append(out, filepath.Join(up, name))
+			}
+		}
+	}
+	outside := out[:0]
+	for _, path := range out {
+		if !within(path, dir) {
+			outside = append(outside, path)
+		}
+	}
+	return outside
+}
+
+// linkedRepository is the repository of the linked worktree at top, or empty.
+// The repository must name top back, so a .git file alone opens nothing.
+func linkedRepository(top string) string {
+	dotgit := filepath.Join(top, ".git")
+	record, ok := gitPath(dotgit, "gitdir: ", top)
+	if !ok {
+		return ""
+	}
+	common, ok := gitPath(filepath.Join(record, "commondir"), "", record)
+	if !ok || filepath.Dir(record) != filepath.Join(common, "worktrees") {
+		return ""
+	}
+	if back, ok := gitPath(filepath.Join(record, "gitdir"), "", record); !ok || !strings.EqualFold(back, dotgit) {
+		return ""
+	}
+	return common
+}
+
+// gitPath is where the path a git pointer file holds leads, if anywhere.
+func gitPath(file, prefix, base string) (string, bool) {
+	path, ok := pointer(file, prefix, base)
+	if !ok {
+		return "", false
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	return resolved, err == nil
+}
+
+// pointer reads the path a git pointer file holds, relative to base.
+func pointer(file, prefix, base string) (string, bool) {
+	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
+		return "", false
+	}
+	raw, err := os.ReadFile(file) //nolint:gosec // a repository file of a directory the caller named
+	if err != nil {
+		return "", false
+	}
+	path, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), prefix)
+	if !ok || path == "" {
+		return "", false
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(base, path)
+	}
+	return path, true
+}
