@@ -404,3 +404,57 @@ func TestANamedPipeDoesNotHoldTheHost(t *testing.T) {
 		t.Fatal("reading a named pipe blocked")
 	}
 }
+
+// With Loopback a test reaches the server it starts, and nothing further.
+func TestLoopback(t *testing.T) {
+	f := setup(t)
+	d := host.Driver{AllowUnenforcedLimits: true, Loopback: true}
+	inst, err := d.Start(context.Background(), isolate.Spec{Image: "host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = inst.Close(context.Background()) })
+	f.inst = inst
+	put(t, filepath.Join(f.repo, "go.mod"), "module m\n\ngo 1.24\n")
+	put(t, filepath.Join(f.repo, "s_test.go"), `package m
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestServer(t *testing.T) {
+	s := httptest.NewServer(http.NotFoundHandler())
+	defer s.Close()
+	r, err := http.Get(s.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Body.Close()
+}
+`)
+	goroot, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Skip("no go")
+	}
+	if code, out := f.run(t, f.repo, "export PATH="+strings.TrimSpace(string(goroot))+"/bin:$PATH; export GOCACHE=$TMPDIR/gc GOTOOLCHAIN=local; go test ./..."); code != 0 {
+		t.Errorf("a test with its own server: exit %d: %s", code, out)
+	}
+	sock := filepath.Join(f.repo, "s")
+	unix, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Skipf("unix socket: %v", err)
+	}
+	defer func() { _ = unix.Close() }()
+	for name, script := range map[string]string{
+		"the internet":  "nc -z -G 3 1.1.1.1 443",
+		"a name lookup": "curl -sS -m 5 https://example.com",
+		"a unix socket": "nc -zU s",
+		"a credential":  `cat "$HOME_DIR/.ssh/id"`,
+	} {
+		if code, out := f.run(t, f.repo, script); code == 0 {
+			t.Errorf("%s was allowed: %s", name, out)
+		}
+	}
+}

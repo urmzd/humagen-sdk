@@ -133,6 +133,12 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, error) {
 		p.hooksPath(dir)
 	}
 	p.rules.WriteString(closed())
+	if i.loopback {
+		// "localhost" is any address of this machine, so a command may
+		// listen on all of them; it connects only to this machine.
+		p.rules.WriteString(`(allow network-bind network-inbound (local ip "localhost:*"))` + "\n")
+		p.rules.WriteString(`(allow network-outbound (remote ip "localhost:*"))` + "\n")
+	}
 	// Last, so that no rule above reopens one.
 	for _, path := range i.denied {
 		p.deny("file-read* file-write*", "subpath", path)

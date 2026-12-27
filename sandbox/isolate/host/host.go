@@ -5,7 +5,8 @@
 // A command may write its instance's work, person, temporary and socket
 // directories and the host directories the command names
 // (isolate.Command.HostDirs). It may read those, the project directory,
-// system and toolchain paths and Driver.Read. It has no network, and sees no
+// system and toolchain paths and Driver.Read. It has no network unless Driver.Loopback opens
+// this machine's own, and it sees no
 // process outside its own sandbox. It can read a repository and write nothing
 // in .git, nor a file named HEAD, nor the files editors and coding agents run
 // from a project, and it cannot clone files. So git add, commit, checkout,
@@ -63,6 +64,13 @@ type Driver struct {
 	// allows them: the calling program's own configuration and secrets. The
 	// usual credential directories of the home directory are always denied.
 	Deny []string
+	// Loopback lets commands listen and connect on this machine's loopback
+	// addresses, so a test can reach the server it starts. It is off unless
+	// set, because every other service on the loopback is then reachable
+	// too, including a proxy to the internet if one listens there, and a
+	// command that listens on every address is reachable from the network.
+	// Set it only where the caller's own loopback services ask who calls.
+	Loopback bool
 	// AllowUnenforcedLimits accepts that Spec.Resources is not enforced.
 	AllowUnenforcedLimits bool
 }
@@ -96,7 +104,7 @@ func (d Driver) Start(ctx context.Context, spec isolate.Spec) (isolate.Instance,
 	if err != nil {
 		return nil, fmt.Errorf("%w: host: %w", isolate.ErrStart, err)
 	}
-	inst := &instance{id: id, root: made, denied: denied, done: make(chan struct{})}
+	inst := &instance{id: id, root: made, denied: denied, loopback: d.Loopback, done: make(chan struct{})}
 	if err := inst.layout(d.Read); err != nil {
 		_ = inst.remove()
 		return nil, fmt.Errorf("%w: host: %w", isolate.ErrStart, err)
@@ -153,13 +161,14 @@ func homeDir() (string, error) {
 }
 
 type instance struct {
-	id      string
-	root    string
-	denied  []string
-	read    []string
-	files   *workspace.Local
-	project *workspace.Local
-	me      *workspace.Local
+	id       string
+	root     string
+	denied   []string
+	loopback bool
+	read     []string
+	files    *workspace.Local
+	project  *workspace.Local
+	me       *workspace.Local
 
 	mu      sync.Mutex
 	closed  bool
