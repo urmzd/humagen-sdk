@@ -43,7 +43,7 @@ func WriteFile(dir, rel string, data []byte, perm fs.FileMode) error {
 	if err != nil {
 		return &fs.PathError{Op: "create", Path: rel, Err: err}
 	}
-	file := os.NewFile(uintptr(fd), temp)
+	file := os.NewFile(uintptr(fd), temp) //nolint:gosec // an open file descriptor is not negative
 	_, werr := file.Write(data)
 	err = errors.Join(werr, file.Chmod(perm.Perm()), file.Close())
 	if err == nil {
