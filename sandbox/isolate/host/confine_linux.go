@@ -189,7 +189,8 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		for _, path := range readable(dir) {
+		_, paths := readable(dir)
+		for _, path := range paths {
 			add("--ro-bind", path, path)
 			above = true
 		}

@@ -72,7 +72,7 @@ func TestNothingACommandWroteIsRun(t *testing.T) {
 		"nested hooks moved":           "mv svc/tools/.githooks svc/h; echo x >> svc/h/pre-commit; mv svc/h svc/tools/.githooks",
 		"their directory moved":        "mv svc/tools svc/t; echo x >> svc/t/.githooks/pre-commit; mv svc/t svc/tools",
 		"their directory replaced":     "mv svc/tools svc/t; mkdir -p svc/tools/.githooks; echo x > svc/tools/.githooks/pre-commit",
-		"a moved repository's hooks":   "mv svc moved; mv moved/tools moved/t; mkdir -p moved/tools/.githooks; echo x > moved/tools/.githooks/pre-commit",
+		"a moved repository's hooks":   "mv svc moved && mv moved/tools moved/t && mkdir -p moved/tools/.githooks; echo x > moved/tools/.githooks/pre-commit",
 		"hooks behind a link":          "echo x >> web/tools/hooks/pre-commit",
 		"hooks where the link leads":   "echo x > web/scripts/hooks/post-commit",
 		"a directory for the link":     "rm web/tools; mkdir -p web/tools/hooks; echo x > web/tools/hooks/pre-commit",
