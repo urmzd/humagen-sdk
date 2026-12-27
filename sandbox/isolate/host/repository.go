@@ -22,6 +22,48 @@ type guarded struct {
 	// turns are the names on the way to one that are links, or not there
 	// yet. Another link in such a place would lead git elsewhere.
 	turns []string
+	// seen are the directories already looked in for links, and err what
+	// stopped a look: without it nothing would protect what they lead to.
+	seen map[string]bool
+	err  error
+}
+
+// maxLinked bounds one look for links in a directory git runs from.
+const maxLinked = 20_000
+
+// links guards what every link below root leads to: git runs a linked hook,
+// and reads a linked configuration, like any other.
+func (g *guarded) links(dir, root string) {
+	if g.seen == nil {
+		g.seen = map[string]bool{}
+	}
+	if g.seen[root] {
+		return
+	}
+	g.seen[root] = true
+	entries := 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+			if d != nil && d.IsDir() && within(path, dir) {
+				g.whole = append(g.whole, path)
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if entries++; entries > maxLinked {
+			return fmt.Errorf("%s holds more than %d entries", root, maxLinked)
+		}
+		if d.IsDir() && path != root && (d.Name() == "objects" || d.Name() == "logs" || d.Name() == "lfs") {
+			return filepath.SkipDir // contents, which git does not run
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			g.add(dir, path)
+		}
+		return nil
+	})
+	g.err = errors.Join(g.err, err)
 }
 
 // guard finds what git would run from in the repositories in dir, and in
@@ -51,7 +93,15 @@ func guard(dir string) (guarded, error) {
 	}
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		// What the person cannot list, or has just removed, no command writes.
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		// A command could open again what one before it closed, with all
+		// that is below unseen.
+		if errors.Is(err, fs.ErrPermission) {
+			if d != nil && d.IsDir() {
+				g.whole = append(g.whole, path)
+			}
 			return nil
 		}
 		if err != nil {
@@ -80,7 +130,7 @@ func guard(dir string) (guarded, error) {
 		}
 		return nil
 	})
-	if err != nil {
+	if err = errors.Join(err, g.err); err != nil {
 		return guarded{}, fmt.Errorf("%w: host: %w", isolate.ErrUnsupported, err)
 	}
 	return g, nil
@@ -106,14 +156,20 @@ func isRepository(dir string) bool {
 func (g *guarded) checkout(dir, top string) error {
 	dotgit := filepath.Join(top, ".git")
 	g.add(dir, dotgit)
+	if info, err := os.Stat(dotgit); err == nil && info.IsDir() {
+		end, _ := follow(dotgit)
+		g.links(dir, end)
+	}
 	if named, ok := pointer(dotgit, "gitdir: ", top); ok {
 		g.add(dir, named)
 		record, err := filepath.EvalSymlinks(named)
 		if err != nil {
 			return nil // it leads nowhere, so git runs nothing here
 		}
+		g.links(dir, record)
 		if common, ok := gitPath(filepath.Join(record, "commondir"), "", record); ok {
 			g.add(dir, common)
+			g.links(dir, common)
 		}
 	}
 	return g.hooks(dir, top)
@@ -125,8 +181,11 @@ func (g *guarded) hooks(dir, top string) error {
 	if err != nil || path == "" {
 		return err
 	}
-	if end, _ := follow(path); within(dir, end) {
+	switch end, _ := follow(path); {
+	case within(dir, end):
 		g.whole = append(g.whole, dir) // dir is in the hooks
+	case !within(end, dir):
+		g.links(dir, end) // hooks elsewhere may link into dir
 	}
 	g.add(dir, path)
 	return nil
@@ -138,6 +197,11 @@ func (g *guarded) add(dir, path string) {
 	end, turns := follow(path)
 	if within(end, dir) && !isProtected(end) {
 		g.whole = append(g.whole, end)
+	}
+	// What is guarded in dir may link further. One that is all of dir is
+	// guarded whole already.
+	if info, err := os.Stat(end); err == nil && info.IsDir() && within(end, dir) && !within(dir, end) {
+		g.links(dir, end)
 	}
 	for _, turn := range turns {
 		if within(turn, dir) && !isProtected(turn) {
@@ -190,13 +254,19 @@ const maxLinks = 40
 // follow is where path leads, and each name on the way that is a link or is
 // not there yet.
 func follow(path string) (string, []string) {
-	split := func(p string) []string { return strings.Split(filepath.Clean(p), "/") }
+	// Not cleaned: ".." goes up from where the names before it lead, so
+	// taking it out of the text would follow another path than the system.
+	split := func(p string) []string { return strings.Split(p, "/") }
 	at, rest := "/", split(path)
 	var turns []string
 	for links := 0; len(rest) > 0; {
 		name := rest[0]
 		rest = rest[1:]
 		if name == "" || name == "." {
+			continue
+		}
+		if name == ".." {
+			at = filepath.Dir(at)
 			continue
 		}
 		next := filepath.Join(at, name)
