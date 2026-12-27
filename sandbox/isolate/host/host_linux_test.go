@@ -43,7 +43,6 @@ func TestNothingProtectedIsLeftBehind(t *testing.T) {
 func TestOutsideIsNotThere(t *testing.T) {
 	f := setup(t)
 	for name, script := range map[string]string{
-		"write outside":          `echo x > "$HOME_DIR/x"`,
 		"read outside":           `cat "$HOME_DIR/notes"`,
 		"read a credential":      `cat "$HOME_DIR/.ssh/id"`,
 		"read through a link":    `ln -s "$HOME_DIR/.ssh/id" l && cat l`,
@@ -54,6 +53,15 @@ func TestOutsideIsNotThere(t *testing.T) {
 		if code, out := f.run(t, f.repo, script); code == 0 {
 			t.Errorf("%s was allowed: %s", name, out)
 		}
+	}
+	// Where the home is below /tmp, as here, a command has a /tmp of its own
+	// and may write there: what counts is that the person's home is unchanged.
+	f.run(t, f.repo, `echo x > "$HOME_DIR/x"; echo x > "$HOME_DIR/notes"`)
+	if _, err := os.Lstat(filepath.Join(f.home, "x")); !os.IsNotExist(err) {
+		t.Errorf("a command wrote outside: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(f.home, "notes")); err != nil || string(b) != "s3cr3t" {
+		t.Errorf("a command changed a file outside: %q, %v", b, err)
 	}
 	// Another process cannot be seen or signalled.
 	st, err := f.inst.Exec(context.Background(), isolate.Command{Argv: []string{"/bin/sh", "-c", "kill -0 " + pid()}}, isolate.Stdio{})
