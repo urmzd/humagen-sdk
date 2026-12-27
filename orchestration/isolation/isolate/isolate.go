@@ -288,7 +288,7 @@ func (i *instance) Exec(ctx context.Context, c isolation.Command, s isolation.St
 		}
 		maps.Copy(env, i.env)
 	}
-	st, err := i.lease.Exec(ctx, isolate.Command{Argv: c.Argv, Env: env, Dir: c.Dir, Timeout: c.Timeout, In: in, Detached: c.Detached},
+	st, err := i.lease.Exec(ctx, isolate.Command{Argv: c.Argv, Env: env, Dir: c.Dir, Timeout: c.Timeout, In: in, Detached: c.Detached, HostDirs: c.HostDirs},
 		isolate.Stdio{Stdin: s.Stdin, Stdout: s.Stdout, Stderr: s.Stderr})
 	return isolation.ExitStatus{Code: st.Code}, err
 }
