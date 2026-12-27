@@ -6,9 +6,12 @@
 // directories and the host directories the command names
 // (isolate.Command.HostDirs). It may read those, the project directory,
 // system and toolchain paths and Driver.Read. It has no network, and sees no
-// process outside its own sandbox. In a host directory it cannot write git
-// hooks or git configuration, or create, replace or move a .git entry, so
-// nothing it writes runs when a person next uses git there. Everything else
+// process outside its own sandbox. Anywhere it writes, it cannot write git
+// hooks, configuration or rebase state, create, replace or move a .git entry,
+// write a HEAD file outside one, or write the files editors and coding agents
+// run from a project, and it cannot clone files. So git init, clone and
+// rebase are refused. A build script, a Makefile or anything else a person
+// chooses to run from the directory is theirs to read first. Everything else
 // is refused.
 //
 // What it cannot do, and so refuses (isolate.ErrUnsupported): a connectors

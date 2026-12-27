@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 // tmpPrefix marks the temporary files Write renames into place. List never
@@ -66,7 +67,8 @@ func (l *Local) Read(_ context.Context, key string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := l.root.Open(n)
+	// Never block: a command may have left a named pipe under the key.
+	f, err := l.root.OpenFile(n, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%w: %q", ErrNotFound, key)
 	}

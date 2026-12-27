@@ -3,6 +3,7 @@ package host
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,9 +14,10 @@ import (
 // sandboxExec is named by its path: a PATH lookup could find another.
 const sandboxExec = "/usr/bin/sandbox-exec"
 
-// systemRead are the paths every command may read.
+// systemRead are the paths every command may read. /dev is not one: it holds
+// the person's other terminals, so its devices are named one by one in base.
 var systemRead = []string{
-	"/usr", "/bin", "/sbin", "/System", "/Library", "/opt", "/dev",
+	"/usr", "/bin", "/sbin", "/System", "/Library", "/opt",
 	"/private/etc", "/private/var/db/dyld", "/private/var/db/timezone",
 	"/private/var/db/xcode_select_link", "/private/var/select",
 	"/Applications/Xcode.app",
@@ -39,19 +41,48 @@ const base = `(version 1)
     "kern.version" "sysctl.proc_cputype" "sysctl.proc_native" "sysctl.proc_translated" "vm.loadavg"))
 (allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
 (allow file-read* (literal "/"))
+(allow file-read-metadata (literal "/dev"))
+(allow file-read* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom") (subpath "/dev/fd"))
 (allow file-write* (literal "/dev/null") (subpath "/dev/fd"))
 `
 
-// gitProtected match what, written in a host directory, would later run as
-// the person: hooks, configuration that can name programs, and the files
-// that say where a repository keeps them. The .git entry itself is last: a
-// renamed or replaced one escapes the rules above it. macOS matches the name
-// the file system holds, so another spelling in another case is refused too.
-var gitProtected = []string{
-	`/\.git/(.*/)?hooks(/|$)`,
+// protected are the names no command may write, anywhere it can write at
+// all: what is written under them later runs as the person, unconfined. They
+// cover every writable path, not only the host directories, because a tree
+// built where they did not apply could be moved into place: a rename is
+// judged by the names it moves, never by what is below them.
+//
+//   - git hooks, configuration that can name programs, the files that say
+//     where a repository keeps them, and the state of a rebase or sequence,
+//     whose todo list git executes;
+//   - a .git entry itself, which if renamed or replaced escapes the rules
+//     above it, and a file named HEAD outside one, which with a config beside
+//     it makes a directory a repository;
+//   - the files editors and coding agents run from a project.
+//
+// macOS matches the name the file system holds, so another spelling in
+// another case is refused too.
+var protected = []string{
+	`/\.git/(.*/)?(hooks|rebase-merge|rebase-apply|sequencer)(/|$)`,
 	`/\.git/(.*/)?config(\.worktree)?$`,
 	`/\.git/(.*/)?commondir$`,
 	`/\.git$`,
+	`/\.(claude|codex|vscode|idea|husky)(/|$)`,
+	`/\.mcp\.json$`,
+}
+
+// closed are the rules that hold for every command. Cloning is refused
+// because it copies a whole tree under one rule check.
+func closed() string {
+	var b strings.Builder
+	b.WriteString("(deny file-clone)\n")
+	for _, re := range protected {
+		fmt.Fprintf(&b, "(deny file-write* (regex #\"%s\"))\n", re)
+	}
+	b.WriteString(`(deny file-write* (require-all (regex #"/HEAD$") (require-not (regex #"/\.git/"))))` + "\n")
+	// A submodule's or worktree's record moved aside could be edited there.
+	b.WriteString(`(deny file-write-unlink (require-all (vnode-type DIRECTORY) (regex #"/\.git/(.*/)?(modules|worktrees)(/|$)")))` + "\n")
+	return b.String()
 }
 
 // profile builds one command's rules. Paths reach sandbox-exec as
@@ -104,12 +135,10 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, error) {
 		}
 		p.allow("file-read* file-write*", "subpath", dir)
 		p.deny("file-write-unlink", "literal", dir)
-		in := p.param(dir)
-		for _, re := range gitProtected {
-			fmt.Fprintf(&p.rules, "(deny file-write* (require-all (subpath %s) (regex #\"%s\")))\n", in, re)
-		}
 		p.worktree(dir)
+		p.hooksPath(dir)
 	}
+	p.rules.WriteString(closed())
 	// Last, so that no rule above reopens one.
 	for _, path := range i.denied {
 		p.deny("file-read* file-write*", "subpath", path)
@@ -142,6 +171,11 @@ func (i *instance) hostDir(raw string) (string, error) {
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("%w: host directory %q is not a directory", isolate.ErrInvalidCommand, raw)
 	}
+	// The caller names the directory itself. Following a link here would
+	// let an earlier command swap one in and widen the next command's reach.
+	if !strings.EqualFold(dir, filepath.Clean(raw)) {
+		return "", fmt.Errorf("%w: host directory %q is reached through a link; name %q", isolate.ErrInvalidCommand, raw, dir)
+	}
 	home, err := homeDir()
 	if err != nil {
 		return "", fmt.Errorf("%w: host: %w", isolate.ErrStart, err)
@@ -170,9 +204,6 @@ func within(path, dir string) bool {
 // must name dir back, so a .git file alone opens nothing.
 func (p *profile) worktree(dir string) {
 	dotgit := filepath.Join(dir, ".git")
-	if info, err := os.Lstat(dotgit); err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
-		return
-	}
 	record, ok := gitPath(dotgit, "gitdir: ", dir)
 	if !ok {
 		return
@@ -197,8 +228,34 @@ func (p *profile) worktree(dir string) {
 	}
 }
 
+// hooksPath refuses writes where the repository's configuration says its
+// hooks are, when that is in the working tree. Git only reads configuration
+// to answer this.
+func (p *profile) hooksPath(dir string) {
+	cmd := exec.Command("git", "-C", dir, "config", "--path", "--get", "core.hooksPath") //nolint:gosec // dir is the caller's own directory
+	out, err := cmd.Output()
+	path := strings.TrimRight(string(out), "\n")
+	if err != nil || path == "" {
+		return
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		path = r
+	}
+	p.deny("file-write*", "subpath", path)
+	// Nor may a directory above it be moved aside, edited and moved back.
+	for up := filepath.Dir(path); up != dir && within(up, dir); up = filepath.Dir(up) {
+		p.deny("file-write-unlink", "literal", up)
+	}
+}
+
 // gitPath reads the path a git pointer file holds, relative to base.
 func gitPath(file, prefix, base string) (string, bool) {
+	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
+		return "", false
+	}
 	raw, err := os.ReadFile(file) //nolint:gosec // a repository file of a directory the caller named
 	if err != nil {
 		return "", false

@@ -336,3 +336,74 @@ func TestLeftoverProcessesEnd(t *testing.T) {
 		t.Fatalf("a process outlived its command: %v", err)
 	}
 }
+
+// Each of these ran code unconfined, or read what it should not, before the
+// rule that now refuses it.
+func TestEscapesFoundInReview(t *testing.T) {
+	f := setup(t)
+	nested := filepath.Join(f.repo, "vendor", "lib")
+	put(t, filepath.Join(nested, "a"), "a")
+	git(t, nested, "init", "-q")
+	put(t, filepath.Join(f.repo, ".husky", "pre-commit"), "#!/bin/sh\n")
+	put(t, filepath.Join(f.repo, "tools", "hooks", "pre-commit"), "#!/bin/sh\n")
+	git(t, f.repo, "config", "core.hooksPath", "tools/hooks")
+	for name, script := range map[string]string{
+		"build a repository to move in":  `mkdir -p "$TMPDIR/pkg/.git"`,
+		"build a repository in the home": `mkdir -p "$HOME/pkg/.git"`,
+		"edit a repository moved out":    `mv vendor "$TMPDIR/v" && echo x > "$TMPDIR/v/lib/.git/config"`,
+		"move the submodules out":        `mkdir -p .git/modules/m && mv .git/modules "$TMPDIR/mm"`,
+		"clone a repository":             `python3 -c 'import ctypes,sys; sys.exit(ctypes.CDLL(None).clonefile(b".git", b"clone", 0) != 0)'`,
+		"plant a rebase":                 "mkdir .git/rebase-merge",
+		"plant a sequence":               "mkdir .git/sequencer",
+		"a bare repository":              "mkdir docs && echo 'ref: refs/heads/main' > docs/HEAD",
+		"a husky hook":                   "echo x >> .husky/pre-commit",
+		"a configured hook":              "echo x >> tools/hooks/pre-commit",
+		"move the hooks' parent":         "mv tools t",
+		"an agent's settings":            "mkdir -p .claude && echo '{}' > .claude/settings.json",
+		"an editor's tasks":              "mkdir .vscode",
+		"tool servers":                   "echo '{}' > .mcp.json",
+		"a terminal":                     "ls /dev/ttys* && head -c1 /dev/ttys000",
+		"the controlling terminal":       "head -c1 /dev/tty",
+	} {
+		// An earlier case may have left something behind; each stands alone.
+		if code, out := f.run(t, f.repo, script); code == 0 {
+			t.Errorf("%s: %q was allowed: %s", name, script, out)
+		}
+	}
+}
+
+func TestLinkSwapDoesNotWidenAGrant(t *testing.T) {
+	f := setup(t)
+	sub := filepath.Join(f.repo, "pkg")
+	other := filepath.Join(f.home, "other")
+	put(t, filepath.Join(sub, "a"), "a")
+	put(t, filepath.Join(other, "private"), "s3cr3t")
+	if code, out := f.run(t, f.repo, "mv pkg pkg.old && ln -s "+other+" pkg"); code != 0 {
+		t.Fatalf("swap: %d: %s", code, out)
+	}
+	_, err := f.inst.Exec(context.Background(), isolate.Command{Argv: []string{"/usr/bin/true"}, HostDirs: []string{sub}}, isolate.Stdio{})
+	if !errors.Is(err, isolate.ErrInvalidCommand) {
+		t.Fatalf("err = %v, want ErrInvalidCommand", err)
+	}
+}
+
+func TestANamedPipeDoesNotHoldTheHost(t *testing.T) {
+	f := setup(t)
+	st, err := f.inst.Exec(context.Background(), isolate.Command{Argv: []string{"/usr/bin/mkfifo", "pipe"}}, isolate.Stdio{})
+	if err != nil || st.Code != 0 {
+		t.Fatalf("mkfifo: %d, %v", st.Code, err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.inst.Files().Read(context.Background(), "pipe")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a named pipe was read as a file")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("reading a named pipe blocked")
+	}
+}
