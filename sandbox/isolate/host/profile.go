@@ -211,21 +211,27 @@ func (p *profile) worktree(dir string) {
 	p.allow("file-read*", "subpath", common)
 }
 
-// hooksPath refuses writes where the repository's configuration says its
-// hooks are, when that is in the working tree. Git only reads configuration
-// to answer this.
-func (p *profile) hooksPath(dir string) {
+// configuredHooks is where the repository's configuration says its hooks
+// are, or empty. Git only reads configuration to answer this.
+func configuredHooks(dir string) string {
 	cmd := exec.Command("git", "-C", dir, "config", "--path", "--get", "core.hooksPath") //nolint:gosec // dir is the caller's own directory
 	out, err := cmd.Output()
 	path := strings.TrimRight(string(out), "\n")
 	if err != nil || path == "" {
-		return
+		return ""
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
 	}
-	if r, err := filepath.EvalSymlinks(path); err == nil {
-		path = r
+	return resolved(path)
+}
+
+// hooksPath refuses writes to the configured hooks, when they are in the
+// working tree.
+func (p *profile) hooksPath(dir string) {
+	path := configuredHooks(dir)
+	if path == "" {
+		return
 	}
 	p.deny("file-write*", "subpath", path)
 	// Nor may a directory above it be moved aside, edited and moved back.
