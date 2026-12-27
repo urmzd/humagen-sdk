@@ -1,5 +1,19 @@
 # Changelog
 
+<!-- sr:release 0.91.1 -->
+## 0.91.1 (2026-12-27)
+
+### Bug Fixes
+
+- **rag**: give the PDF worker the memory its limit names (#316) ([2294fd6](https://github.com/urmzd/humagen-sdk/commit/2294fd6e6d69ffcb4fd03b5b4e4646fe28cd97bc))
+
+### Misc
+
+- **agent**: read the spawned result from the last request (#312) ([98fd095](https://github.com/urmzd/humagen-sdk/commit/98fd09507b8e44c194cbf2fe91a1932fa53d2ccd))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.91.0...v0.91.1)
+
+
 <!-- sr:release 0.91.0 -->
 ## 0.91.0 (2026-12-27)
 
