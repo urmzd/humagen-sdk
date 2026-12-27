@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"syscall"
 
@@ -20,6 +19,9 @@ const bwrap = "/usr/bin/bwrap"
 // command. A larger one is refused rather than left partly looked at.
 const maxEntries = 500_000
 
+// refusedSuffix makes a protected name one that nothing runs.
+const refusedSuffix = ".sandbox-refused"
+
 func available() error {
 	if _, err := os.Stat(bwrap); err != nil {
 		return fmt.Errorf("%w: host: %s is missing; install bubblewrap", isolate.ErrUnsupported, bwrap)
@@ -29,29 +31,6 @@ func available() error {
 
 // systemRead are the paths every command may read.
 var systemRead = []string{"/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/opt", "/etc"}
-
-var protectedNames = func() []*regexp.Regexp {
-	out := make([]*regexp.Regexp, len(protected))
-	for i, re := range protected {
-		out[i] = regexp.MustCompile(re)
-	}
-	return out
-}()
-
-// guarded is one host directory's protected entries.
-type guarded struct{ dir, hooks string }
-
-func (g guarded) protects(path string) bool {
-	if g.hooks != "" && within(path, g.hooks) {
-		return true
-	}
-	for _, re := range protectedNames {
-		if re.MatchString(path) {
-			return true
-		}
-	}
-	return false
-}
 
 // inode names an entry whatever it is called.
 type inode struct{ dev, ino uint64 }
@@ -64,11 +43,76 @@ func inodeOf(info fs.FileInfo) inode {
 	return inode{uint64(st.Dev), st.Ino} //nolint:unconvert // Dev's type differs by architecture
 }
 
-// walk calls found for each protected entry under g.dir, without entering one
-// it says to skip.
-func (g guarded) walk(found func(path string, info fs.FileInfo) (skip bool)) error {
+// before is what was protected in a command's host directories when it
+// started. Linux cannot refuse a name, so what is there afterwards is
+// compared with it.
+type before struct {
+	dirs []string
+	// entries are read-only mounts while the command runs, so it can neither
+	// change nor remove one, and no other file takes over its inode.
+	entries map[inode]bool
+	// links are where each link led. A link cannot be a mount point, so one
+	// may be removed, and its inode is then another file's to have: only the
+	// same path leading to the same place is the same link.
+	links map[string]string
+}
+
+// note records the entry at path, and reports whether it is to be mounted.
+func (b *before) note(path string, info fs.FileInfo) (bool, error) {
+	if info.Mode()&fs.ModeSymlink == 0 {
+		b.entries[inodeOf(info)] = true
+		return true, nil
+	}
+	to, err := os.Readlink(path)
+	b.links[path] = to
+	return false, err
+}
+
+// had reports whether the entry at path was there before.
+func (b *before) had(path string, info fs.FileInfo) bool {
+	if info.Mode()&fs.ModeSymlink == 0 {
+		return b.entries[inodeOf(info)]
+	}
+	was, ok := b.links[path]
+	to, err := os.Readlink(path)
+	return ok && err == nil && to == was
+}
+
+// add takes in what is protected in dir and returns the paths to mount
+// read-only.
+func (b *before) add(dir string) ([]string, error) {
+	b.dirs = append(b.dirs, dir)
+	var mounts []string
+	note := func(path string, info fs.FileInfo) error {
+		mount, err := b.note(path, info)
+		if mount {
+			mounts = append(mounts, path)
+		}
+		return err
+	}
+	err := walk(dir, func(path string, info fs.FileInfo) (bool, error) { return true, note(path, info) })
+	if err != nil {
+		return nil, err
+	}
+	g, err := guard(dir, true)
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range append(g.turns, g.whole...) {
+		if info, err := os.Lstat(path); err == nil {
+			if err := note(path, info); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return mounts, nil
+}
+
+// walk calls found for each entry under dir with a protected name, and does
+// not enter one it says to skip.
+func walk(dir string, found func(path string, info fs.FileInfo) (skip bool, err error)) error {
 	seen := 0
-	return filepath.WalkDir(g.dir, func(path string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
@@ -76,19 +120,20 @@ func (g guarded) walk(found func(path string, info fs.FileInfo) (skip bool)) err
 			return err
 		}
 		if seen++; seen > maxEntries {
-			return fmt.Errorf("%s holds more than %d entries", g.dir, maxEntries)
+			return fmt.Errorf("%s holds more than %d entries", dir, maxEntries)
 		}
-		if path == g.dir || !g.protects(path) {
+		if path == dir || !isProtected(path) {
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
-		if found(path, info) && d.IsDir() {
+		skip, err := found(path, info)
+		if err == nil && skip && d.IsDir() {
 			return filepath.SkipDir
 		}
-		return nil
+		return err
 	})
 }
 
@@ -137,35 +182,25 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 		add("--bind", path, path)
 	}
 
-	var dirs []guarded
-	known := map[inode]bool{}
+	was := &before{entries: map[inode]bool{}, links: map[string]string{}}
+	above := false // whether git finds a repository above a directory
 	for _, raw := range c.HostDirs {
 		dir, err := i.hostDir(raw)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		if common := linkedRepository(dir); common != "" {
-			add("--ro-bind", common, common)
+		for _, path := range readable(dir) {
+			add("--ro-bind", path, path)
+			above = true
 		}
 		add("--bind", dir, dir)
-		g := guarded{dir: dir, hooks: configuredHooks(dir)}
-		err = g.walk(func(path string, info fs.FileInfo) bool {
-			known[inodeOf(info)] = true
-			// A link cannot be a mount point; what it leads to can.
-			target := path
-			if info.Mode()&fs.ModeSymlink != 0 {
-				target = resolved(path)
-				if !within(target, dir) {
-					return true
-				}
-			}
-			add("--ro-bind-try", target, target)
-			return true
-		})
+		mounts, err := was.add(dir)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("%w: host: %w", isolate.ErrUnsupported, err)
 		}
-		dirs = append(dirs, g)
+		for _, path := range mounts {
+			add("--ro-bind", path, path)
+		}
 	}
 
 	work := filepath.Join(i.root, "work", filepath.FromSlash(c.Dir))
@@ -173,40 +208,114 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 	if err := lookup(c.Argv[0], work, pathOf(env)); err != nil {
 		return nil, nil, nil, err
 	}
+	// The directory is a mount of its own, where git would stop looking.
+	const across = "GIT_DISCOVERY_ACROSS_FILESYSTEM"
+	if _, set := c.Env[across]; above && !set {
+		env = append(env, across+"=1")
+	}
 	add("--chdir", work, "--")
-	return append(argv, c.Argv...), env, func() ([]string, error) { return refuse(dirs, known) }, nil
+	return append(argv, c.Argv...), env, was.refuse, nil
 }
 
-// refuse renames every protected entry that was not there before the command,
-// so that it runs nothing. Nothing is removed.
-func refuse(dirs []guarded, known map[inode]bool) ([]string, error) {
-	var created []string
-	for _, g := range dirs {
-		var found []string
-		err := g.walk(func(path string, info fs.FileInfo) bool {
-			if known[inodeOf(info)] {
-				return true
+// maxRounds bounds how often refuse looks again. Each round sets aside at
+// least one entry that a command made on the way to another.
+const maxRounds = 100
+
+// refuse sets aside what the command had no right to create, so that it runs
+// nothing, and puts back the links it had no right to remove. It returns a
+// line about each. Nothing is deleted.
+func (b *before) refuse() ([]string, error) {
+	var notes []string
+	for _, dir := range b.dirs {
+		for round := 0; ; round++ {
+			if round == maxRounds {
+				return nil, fmt.Errorf("a command left more in %s than could be set aside", dir)
 			}
-			found = append(found, path)
-			// What is inside a new one is new: a HEAD left in a renamed
-			// .git would still make it a repository.
-			return false
-		})
-		if err != nil {
-			return nil, err
-		}
-		// Deepest first, so that each path still leads where it did.
-		sort.Sort(sort.Reverse(sort.StringSlice(found)))
-		for _, path := range found {
-			to := path + refusedSuffix
-			if _, err := os.Lstat(to); err == nil {
-				to += "-" + isolate.NewID()
+			notes = append(notes, b.restore(dir)...)
+			found, err := b.strangers(dir)
+			if err != nil {
+				return nil, err
 			}
-			if err := os.Rename(path, to); err != nil {
-				return nil, fmt.Errorf("a command created %s, which cannot be renamed: %w", path, err)
+			if len(found) == 0 {
+				break
 			}
-			created = append(created, path)
+			// Deepest first, so that each path still leads where it did.
+			sort.Sort(sort.Reverse(sort.StringSlice(found)))
+			for _, path := range found {
+				to := path + refusedSuffix
+				if _, err := os.Lstat(to); err == nil {
+					to += "-" + isolate.NewID()
+				}
+				if err := os.Rename(path, to); err != nil {
+					return nil, fmt.Errorf("a command created %s, which cannot be renamed: %w", path, err)
+				}
+				notes = append(notes, fmt.Sprintf("a command may not create %s; it was renamed to %s", path, to))
+			}
 		}
 	}
-	return created, nil
+	return notes, nil
+}
+
+// restore puts back each link that is gone from a directory still there. What
+// it leads to is looked at afterwards, as for any other.
+func (b *before) restore(dir string) []string {
+	var notes []string
+	for path, to := range b.links {
+		if _, err := os.Lstat(path); !within(path, dir) || !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if os.Symlink(to, path) == nil {
+			notes = append(notes, fmt.Sprintf("a command may not remove %s; it was put back", path))
+		}
+	}
+	sort.Strings(notes)
+	return notes
+}
+
+// strangers are the entries in dir that were not there before and are now
+// where something would run them: under a protected name or in a link's place,
+// else on the way to a guarded place, else in one. A link on the way is set
+// aside before what it leads to is judged, since that may be a directory of
+// the person's own.
+func (b *before) strangers(dir string) ([]string, error) {
+	var found []string
+	err := walk(dir, func(path string, info fs.FileInfo) (bool, error) {
+		if b.had(path, info) {
+			return true, nil
+		}
+		found = append(found, path)
+		// What is inside a new one is new: a HEAD left in a renamed .git
+		// would still make it a repository.
+		return false, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for path := range b.links {
+		info, err := os.Lstat(path)
+		if err == nil && within(path, dir) && !isProtected(path) && !b.had(path, info) {
+			found = append(found, path)
+		}
+	}
+	if len(found) > 0 {
+		return found, nil
+	}
+	g, err := guard(dir, true)
+	if err != nil {
+		return nil, err
+	}
+	for _, paths := range [][]string{g.turns, g.whole} {
+		seen := map[string]bool{}
+		for _, path := range paths {
+			info, err := os.Lstat(path)
+			if err == nil && path != dir && !seen[path] && !b.had(path, info) {
+				seen[path] = true
+				found = append(found, path)
+			}
+		}
+		if len(found) > 0 {
+			return found, nil
+		}
+	}
+	return nil, nil
 }

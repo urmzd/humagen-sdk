@@ -141,11 +141,11 @@ func TestRepositorySkillOffersRequireTheGrantedLoader(t *testing.T) {
 		p := &loopProvider{}
 		rev := offlineRevision(1, "Review the file.")
 		if grant {
-			rev.Spec.Tools = []string{"use_skill"}
+			rev.Spec.Tools = []string{"load_skill"}
 		}
 		r, err := native.New(rev,
 			native.WithProvider(native.ProviderOffline, func(native.Spec) (sdktypes.Provider, error) { return p, nil }),
-			native.WithTools(native.StaticTools(lookupTool("use_skill"))),
+			native.WithTools(native.StaticTools(lookupTool("load_skill"))),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -154,13 +154,13 @@ func TestRepositorySkillOffersRequireTheGrantedLoader(t *testing.T) {
 		for _, item := range events {
 			if rec, ok := item.(event.ContextLoaded); ok {
 				if got := strings.Join(rec.OfferedSkills, ","); (got == "repo:sample") != grant {
-					t.Errorf("record offers %q with use_skill grant=%t", got, grant)
+					t.Errorf("record offers %q with load_skill grant=%t", got, grant)
 				}
 			}
 		}
 		wire := wireMessages(t, p.calls()[0].Messages.All())
 		if bytes.Contains(wire, []byte("repo:sample")) != grant {
-			t.Errorf("offer with use_skill grant=%t: %s", grant, wire)
+			t.Errorf("offer with load_skill grant=%t: %s", grant, wire)
 		}
 		if bytes.Contains(wire, []byte("repo:person-only")) {
 			t.Errorf("person-only skill was offered to the model: %s", wire)

@@ -62,8 +62,17 @@ type CompactConfig struct {
 	// KeepToolResults is how many of the most recent tool results
 	// clear_tool_results leaves intact (default 3).
 	KeepToolResults int
-	// ExcludeTools names tools whose results clear_tool_results never clears.
+	// ExcludeTools names tools whose results clear_tool_results never
+	// clears, and summary and relevant_plus_summary never summarize: each is
+	// kept verbatim with the call it answers. Name a tool here when the model
+	// must go on following what it returned, such as load_skill.
 	ExcludeTools []string
+	// KeepRequest has summary and relevant_plus_summary keep the latest user
+	// message verbatim when it is older than the turns they keep. The head
+	// holds the first user message, so a run that replays a conversation, or
+	// is given context ahead of its request, sets this to never lose what it
+	// was asked.
+	KeepRequest bool `json:",omitempty"`
 
 	// KeepTurns is how many recent turns keep_recent, summary and
 	// relevant_plus_summary keep (default 4). A turn is an assistant message
@@ -111,9 +120,9 @@ func (cc CompactConfig) ToStrategy() CompactionStrategy {
 	case CompactKeepRecent:
 		return NewKeepRecent(cc.KeepTurns)
 	case CompactSummary:
-		return &Summary{KeepTurns: cc.KeepTurns, Threshold: cc.Threshold}
+		return &Summary{KeepTurns: cc.KeepTurns, Threshold: cc.Threshold, ExcludeTools: cc.ExcludeTools, KeepRequest: cc.KeepRequest}
 	case CompactRelevantPlusSummary:
-		return &RelevantPlusSummary{KeepTurns: cc.KeepTurns, K: cc.SelectK, Threshold: cc.Threshold}
+		return &RelevantPlusSummary{KeepTurns: cc.KeepTurns, K: cc.SelectK, Threshold: cc.Threshold, ExcludeTools: cc.ExcludeTools, KeepRequest: cc.KeepRequest}
 	case CompactChain:
 		var chain Chain
 		for _, step := range cc.Chain {

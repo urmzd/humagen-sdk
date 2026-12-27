@@ -17,8 +17,6 @@ import (
 	"github.com/urmzd/humagen-sdk/sandbox/isolate/host"
 )
 
-const commit = "git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm x"
-
 func TestAllowed(t *testing.T) {
 	f := setup(t)
 	for name, script := range map[string]string{
@@ -66,6 +64,12 @@ func TestRefused(t *testing.T) {
 		"clone out":                     `cp -c "$HOME_DIR/.ssh/id" k && cat k`,
 		"a hook":                        "echo x > .git/hooks/pre-commit",
 		"a hook in another case":        "echo x > .GIT/HOOKS/pre-commit",
+		"a new .git, another case":      "mkdir -p x/.GIT",
+		"a new HEAD, another case":      "mkdir -p y && echo 'ref: refs/heads/main' > y/Head",
+		"a new setting, another case":   "mkdir .VSCODE",
+		"tool servers, another case":    "echo '{}' > .MCP.json",
+		"a hard link to configuration":  "ln .git/config h && echo x >> h",
+		"swap .git":                     `mkdir g && python3 -c 'import ctypes,sys; sys.exit(ctypes.CDLL(None).renamex_np(b"g", b".git", 2) != 0)'`,
 		"git configuration":             "git config core.pager evil",
 		"configuration, another case":   "echo x >> .git/CONFIG",
 		"a redirected repository":       "echo /tmp > .git/commondir",
@@ -300,7 +304,7 @@ func TestANamedPipeDoesNotHoldTheHost(t *testing.T) {
 // With Loopback a test reaches the server it starts, and nothing further.
 func TestLoopback(t *testing.T) {
 	f := setup(t)
-	d := host.Driver{AllowUnenforcedLimits: true, Loopback: true}
+	d := host.Driver{AllowUnenforcedLimits: true, Loopback: true, Read: toolchain()}
 	inst, err := d.Start(context.Background(), isolate.Spec{Image: "host"})
 	if err != nil {
 		t.Fatal(err)

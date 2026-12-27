@@ -58,7 +58,9 @@ func closed() string {
 	var b strings.Builder
 	b.WriteString("(deny file-clone)\n")
 	for _, re := range protected {
-		fmt.Fprintf(&b, "(deny file-write* (regex #\"%s\"))\n", re)
+		// A rule sees a new name as the command spells it, and the usual
+		// macOS file system then finds it under any spelling.
+		fmt.Fprintf(&b, "(deny file-write* (regex #\"%s\"))\n", anyCase(re))
 	}
 	return b.String()
 }
@@ -91,6 +93,37 @@ func (p *profile) deny(ops, filter, path string) {
 	fmt.Fprintf(&p.rules, "(deny %s (%s %s))\n", ops, filter, p.param(path))
 }
 
+// above are the directories between path and dir. None may be moved aside,
+// edited where no rule names it, and moved back.
+func above(path, dir string) []string {
+	var out []string
+	for up := filepath.Dir(path); up != dir && within(up, dir); up = filepath.Dir(up) {
+		out = append(out, up)
+	}
+	return out
+}
+
+// guard refuses writes to what g names, and moving a directory above one.
+func (p *profile) guard(dir string, g guarded) {
+	kept := map[string]bool{}
+	keep := func(path string) {
+		for _, up := range above(path, dir) {
+			if !kept[up] {
+				kept[up] = true
+				p.deny("file-write-unlink", "literal", up)
+			}
+		}
+	}
+	for _, path := range g.whole {
+		p.deny("file-write*", "subpath", path)
+		keep(path)
+	}
+	for _, path := range g.turns {
+		p.deny("file-write*", "literal", path)
+		keep(path)
+	}
+}
+
 // confine is the argv that runs c under its profile, and its environment.
 func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error) {
 	p := &profile{seen: map[string]bool{}}
@@ -113,10 +146,14 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 		}
 		p.allow("file-read* file-write*", "subpath", dir)
 		p.deny("file-write-unlink", "literal", dir)
-		if common := linkedRepository(dir); common != "" {
-			p.allow("file-read*", "subpath", common)
+		for _, path := range readable(dir) {
+			p.allow("file-read*", "subpath", path)
 		}
-		p.hooksPath(dir)
+		g, err := guard(dir, false)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		p.guard(dir, g)
 	}
 	p.rules.WriteString(closed())
 	if i.loopback {
@@ -136,18 +173,4 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 	argv := append([]string{sandboxExec}, p.params...)
 	argv = append(argv, "-p", p.rules.String(), "--")
 	return append(argv, c.Argv...), env, nil, nil
-}
-
-// hooksPath refuses writes to the configured hooks, when they are in the
-// working tree.
-func (p *profile) hooksPath(dir string) {
-	path := configuredHooks(dir)
-	if path == "" {
-		return
-	}
-	p.deny("file-write*", "subpath", path)
-	// Nor may a directory above it be moved aside, edited and moved back.
-	for up := filepath.Dir(path); up != dir && within(up, dir); up = filepath.Dir(up) {
-		p.deny("file-write-unlink", "literal", up)
-	}
 }

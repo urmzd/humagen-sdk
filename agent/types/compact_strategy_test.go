@@ -207,6 +207,67 @@ func TestSummaryIsASystemMessageAndFoldsEarlierSummaries(t *testing.T) {
 	}
 }
 
+// A summary cannot stand for what the model was asked, nor for instructions a
+// tool returned to follow: both stay word for word, however often the history
+// is compacted.
+func TestSummariesHoldTheRequestAndExcludedTools(t *testing.T) {
+	const rules, request = "Rule one: cite every number.", "What did March cost?"
+	for name, cfg := range map[string]CompactConfig{
+		"summary":               {Strategy: CompactSummary, KeepTurns: 2, ExcludeTools: []string{"load_skill"}, KeepRequest: true},
+		"relevant_plus_summary": {Strategy: CompactRelevantPlusSummary, KeepTurns: 2, SelectK: 1, ExcludeTools: []string{"load_skill"}, KeepRequest: true},
+		"neither":               {Strategy: CompactSummary, KeepTurns: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &summaryProvider{text: "a summary"}
+			msgs := []Message{
+				SystemMsg(Text("sys")), UserMsg(Text("Good morning")), AssistantMsg(Text("Good morning.")),
+				UserMsg(Text(request)), call("s", "load_skill"), result("s", rules),
+			}
+			for round := range 2 {
+				for i := range 5 {
+					id := fmt.Sprintf("r%d-%d", round, i)
+					msgs = append(msgs, call(id, "read"), result(id, "row "+id))
+				}
+				res, err := cfg.ToStrategy().CompactEntries(t.Context(), CompactRequest{Entries: NewCompactEntries(msgs), Force: true, Provider: p})
+				if err != nil || !res.Changed() {
+					t.Fatalf("round %d: changed %v, %v", round, res.Changed(), err)
+				}
+				msgs = EntryMessages(res.Entries)
+				if err := ToolPairingError(msgs); err != nil {
+					t.Fatal(err)
+				}
+				text, want := MessagesToText(msgs), 1
+				if name == "neither" {
+					want = 0
+				}
+				for _, held := range []string{rules, request} {
+					if n := strings.Count(text, held); n != want {
+						t.Errorf("round %d: %q is in the history %d times, want %d:\n%s", round, held, n, want, text)
+					}
+					if asked := strings.Contains(p.calls[round], held); asked != (want == 0 && round == 0) {
+						t.Errorf("round %d: %q was sent to be summarized: %v", round, held, asked)
+					}
+				}
+			}
+		})
+	}
+}
+
+// With nothing to summarize but what is held, no summary is written.
+func TestNoSummaryIsWrittenOfHeldMessagesAlone(t *testing.T) {
+	p := &summaryProvider{text: "a summary"}
+	msgs := []Message{
+		SystemMsg(Text("sys")), UserMsg(Text("first")), SystemMsg(Text(CompactionSummaryPrefix + "before")),
+		UserMsg(Text("the request")), call("s", "load_skill"), result("s", "rules"),
+		call("a", "read"), result("a", "1"),
+	}
+	s := &Summary{KeepTurns: 1, ExcludeTools: []string{"load_skill"}, KeepRequest: true}
+	res, err := s.CompactEntries(t.Context(), CompactRequest{Entries: NewCompactEntries(msgs), Force: true, Provider: p})
+	if err != nil || res.Changed() || len(p.calls) != 0 {
+		t.Fatalf("changed %v after %d calls, %v", res.Changed(), len(p.calls), err)
+	}
+}
+
 func TestSummaryNeedsATriggerUnlessForced(t *testing.T) {
 	p := &summaryProvider{text: "s"}
 	msgs := NewCompactEntries(toolHistory(6))

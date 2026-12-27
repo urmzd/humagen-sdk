@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +98,18 @@ func git(t *testing.T, dir string, args ...string) {
 	}
 }
 
+const commit = "git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm x"
+
+// toolchain is where Go is on this machine, which may be below a home
+// directory and so closed to a command unless it is named.
+func toolchain() []string {
+	goroot, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		return nil
+	}
+	return []string{strings.TrimSpace(string(goroot))}
+}
+
 func setup(t *testing.T) *fixture {
 	t.Helper()
 	needSandbox(t)
@@ -112,7 +125,7 @@ func setup(t *testing.T) *fixture {
 	git(t, f.repo, "init", "-q", "-b", "main")
 	git(t, f.repo, "add", "a.txt")
 	git(t, f.repo, "commit", "-qm", "a")
-	d := host.Driver{AllowUnenforcedLimits: true, Deny: []string{f.config}}
+	d := host.Driver{AllowUnenforcedLimits: true, Deny: []string{f.config}, Read: toolchain()}
 	inst, err := d.Start(context.Background(), isolate.Spec{Image: "host"})
 	if err != nil {
 		t.Fatal(err)

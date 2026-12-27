@@ -3,7 +3,6 @@ package host
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -23,8 +22,10 @@ import (
 //     none can be assembled elsewhere;
 //   - the files editors and coding agents run from a project.
 //
-// macOS matches the name the file system holds, so another spelling in
-// another case is refused too.
+// Another spelling in another case is refused too.
+//
+// A repository under another name than .git, and hooks kept in the working
+// tree, are found before each command instead (guard).
 var protected = []string{
 	`/\.git(/|$)`,
 	`/HEAD$`,
@@ -76,59 +77,4 @@ func (i *instance) hostDir(raw string) (string, error) {
 func within(path, dir string) bool {
 	path, dir = strings.ToLower(path), strings.ToLower(dir)
 	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
-}
-
-// linkedRepository is the repository of a linked worktree at dir, which is
-// outside it, or empty. The repository must name dir back, so a .git file
-// alone opens nothing.
-func linkedRepository(dir string) string {
-	dotgit := filepath.Join(dir, ".git")
-	record, ok := gitPath(dotgit, "gitdir: ", dir)
-	if !ok {
-		return ""
-	}
-	common, ok := gitPath(filepath.Join(record, "commondir"), "", record)
-	if !ok || filepath.Dir(record) != filepath.Join(common, "worktrees") {
-		return ""
-	}
-	if back, ok := gitPath(filepath.Join(record, "gitdir"), "", record); !ok || !strings.EqualFold(back, dotgit) {
-		return ""
-	}
-	return common
-}
-
-// configuredHooks is where the repository's configuration says its hooks
-// are, or empty. Git only reads configuration to answer this.
-func configuredHooks(dir string) string {
-	cmd := exec.Command("git", "-C", dir, "config", "--path", "--get", "core.hooksPath") //nolint:gosec // dir is the caller's own directory
-	out, err := cmd.Output()
-	path := strings.TrimRight(string(out), "\n")
-	if err != nil || path == "" {
-		return ""
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
-	}
-	return resolved(path)
-}
-
-// gitPath reads the path a git pointer file holds, relative to base.
-func gitPath(file, prefix, base string) (string, bool) {
-	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
-		return "", false
-	}
-	raw, err := os.ReadFile(file) //nolint:gosec // a repository file of a directory the caller named
-	if err != nil {
-		return "", false
-	}
-	path, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), prefix)
-	if !ok || path == "" {
-		return "", false
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(base, path)
-	}
-	// The last element may be a file; resolve what exists.
-	resolved, err := filepath.EvalSymlinks(path)
-	return resolved, err == nil
 }

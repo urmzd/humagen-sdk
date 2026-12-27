@@ -40,6 +40,35 @@ func TestNothingProtectedIsLeftBehind(t *testing.T) {
 	}
 }
 
+// A file system gives the inode of a removed link to the next new file, which
+// is then no more the person's than any other. Each round tries again, since
+// not every file system reuses one at once.
+func TestARemovedLinkIsNotTakenForItsSuccessor(t *testing.T) {
+	f := setup(t)
+	put(t, filepath.Join(f.repo, "conf", "mcp.json"), "{}")
+	link := filepath.Join(f.repo, ".mcp.json")
+	if err := os.Symlink("conf/mcp.json", link); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		code, out := f.run(t, f.repo, "rm .mcp.json && echo evil > .mcp.json")
+		if b, err := os.ReadFile(link); err != nil || string(b) != "{}" || code == 0 {
+			t.Fatalf("%q, %v, exit %d: %s", b, err, code, out)
+		}
+		if to, err := os.Readlink(link); err != nil || to != "conf/mcp.json" {
+			t.Fatalf("the link leads to %q, %v", to, err)
+		}
+	}
+	// To remove a directory that holds one is ordinary work.
+	put(t, filepath.Join(f.repo, "pkg", "a"), "a")
+	if err := os.Symlink("../conf/mcp.json", filepath.Join(f.repo, "pkg", ".mcp.json")); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := f.run(t, f.repo, "rm -r pkg"); code != 0 {
+		t.Fatalf("rm -r: exit %d: %s", code, out)
+	}
+}
+
 func TestOutsideIsNotThere(t *testing.T) {
 	f := setup(t)
 	for name, script := range map[string]string{

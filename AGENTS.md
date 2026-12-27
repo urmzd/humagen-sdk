@@ -154,7 +154,7 @@ The `conventional-pre-commit` hook in [the pre-commit configuration](.pre-commit
 - Nothing in `sandbox/` is a service: no listener, and no files, environment variables or URLs read to decide what to build. Backends are chosen in code.
 - `sandbox/sandbox`, `ngac`, `workspace` and `isolate` (with `isolate/egress`) are a security boundary. A driver never starts an instance weaker than its spec (`ErrUnsupported` instead). Any change near them needs tests that confinement still holds (traversal, symlink escapes, sibling prefixes, list leak, spawn gating, prohibition override, multi-policy-class conjunction). Default is always deny.
 - Keep the DAG one way: only `controlplane` imports `controlplane`; `task`, `workspace`, `metrics`, `ngac` and `isolate/egress` import only the standard library, and no sandbox package imports humagen outside `sandbox/` (`wirecodes` is the one bridge).
-- New backends implement the existing interfaces (`workspace.Workspace`, `node.Factory`, `runner.Executor`, `isolate.Driver`, `metrics.Recorder`); every `isolate.Driver` passes `isolatetest.Run`, with `Isolated: true` when it isolates.
+- New backends implement the existing interfaces (`workspace.Workspace`, `node.Factory`, `runner.Executor`, `isolate.Driver`, `metrics.Recorder`); every `isolate.Driver` passes `isolatetest.Run`, with `Isolated: true` when it isolates as a container does. `isolate/host` has no container's root, user or limits, so it tests its own boundary instead, one rule at a time.
 - No durable queue here: tasks run in process. Retried runs belong to `durable/`.
 - Sandbox runtime names use the sandbox prefix (`sandbox.*` container labels, `/run/sandbox`, the `sandbox` proxy user): running instances and images depend on them.
 
