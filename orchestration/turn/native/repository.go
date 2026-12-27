@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/urmzd/humagen-sdk/agent/skills"
 	"github.com/urmzd/humagen-sdk/orchestration/event"
 	"github.com/urmzd/humagen-sdk/orchestration/turn"
 )
@@ -86,11 +87,11 @@ func repositoryDigest(repo *turn.RepositoryContext) string {
 	return repo.Digest
 }
 
-func repositoryOffers(skills []turn.RepositorySkill, limit int) (string, []string, int) {
+func repositoryOffers(offers []turn.RepositorySkill, limit int) (string, []string, int) {
 	var b strings.Builder
 	var names []string
 	used := 0
-	for _, skill := range skills {
+	for _, skill := range offers {
 		if skill.Invocation != "model" || skill.Name == "" {
 			continue
 		}
@@ -108,7 +109,7 @@ func repositoryOffers(skills []turn.RepositorySkill, limit int) (string, []strin
 	if b.Len() == 0 {
 		return "", nil, 0
 	}
-	return "\nRepository skills available via use_skill:\n" + escapeGuidanceTags(b.String()), names, used
+	return "\nRepository skills available via " + skills.LoadSkillName + ":\n" + escapeGuidanceTags(b.String()), names, used
 }
 
 var guidanceTags = strings.NewReplacer("<repo-guidance", "&lt;repo-guidance", "</repo-guidance", "&lt;/repo-guidance")
