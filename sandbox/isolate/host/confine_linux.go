@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"syscall"
 
@@ -109,11 +110,16 @@ func (b *before) add(dir string) ([]string, error) {
 }
 
 // walk calls found for each entry under dir with a protected name, and does
-// not enter one it says to skip.
+// not enter one it says to skip. It stops at the first thing it cannot look
+// at, since no command may start over one.
 func walk(dir string, found func(path string, info fs.FileInfo) (skip bool, err error)) error {
 	seen := 0
 	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		// A directory the person cannot list is guarded whole (guard).
+		if errors.Is(err, fs.ErrPermission) {
 			return nil
 		}
 		if err != nil {
@@ -135,6 +141,44 @@ func walk(dir string, found func(path string, info fs.FileInfo) (skip bool, err 
 		}
 		return err
 	})
+}
+
+// sweep is walk for after a command: it has no bound and stops at nothing,
+// because what it does not reach stays where the person will run it. A
+// directory the command closed is opened again to be looked at.
+func (b *before) sweep(dir string, found func(path string)) error {
+	var errs []error
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			errs = append(errs, err)
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil // gone since it was listed
+		}
+		if d.IsDir() && info.Mode().Perm()&0o500 != 0o500 && !b.had(path, info) {
+			//nolint:gosec // every process of the command has ended
+			if err := os.Chmod(path, info.Mode().Perm()|0o700); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if path == dir || !isProtected(path) {
+			return nil
+		}
+		if b.had(path, info) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		found(path)
+		return nil
+	})
+	return errors.Join(errs...)
 }
 
 // confine is the argv that runs c under bubblewrap, its environment, and what
@@ -184,6 +228,9 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 
 	was := &before{entries: map[inode]bool{}, links: map[string]string{}}
 	above := false // whether git finds a repository above a directory
+	// Every directory is opened before anything in one is closed: a later
+	// mount covers an earlier one, and one directory may be inside another.
+	var opened []string
 	for _, raw := range c.HostDirs {
 		dir, err := i.hostDir(raw)
 		if err != nil {
@@ -195,6 +242,9 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 			above = true
 		}
 		add("--bind", dir, dir)
+		opened = append(opened, dir)
+	}
+	for _, dir := range opened {
 		mounts, err := was.add(dir)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("%w: host: %w", isolate.ErrUnsupported, err)
@@ -227,17 +277,20 @@ const maxRounds = 100
 // line about each. Nothing is deleted.
 func (b *before) refuse() ([]string, error) {
 	var notes []string
+	var errs []error
 	for _, dir := range b.dirs {
+		failed := map[string]bool{}
 		for round := 0; ; round++ {
 			if round == maxRounds {
-				return nil, fmt.Errorf("a command left more in %s than could be set aside", dir)
+				errs = append(errs, fmt.Errorf("a command left more in %s than could be set aside", dir))
+				break
 			}
 			notes = append(notes, b.restore(dir)...)
+			// What could be found is set aside even when not all could.
 			found, err := b.strangers(dir)
-			if err != nil {
-				return nil, err
-			}
+			found = slices.DeleteFunc(found, func(path string) bool { return failed[path] })
 			if len(found) == 0 {
+				errs = append(errs, err)
 				break
 			}
 			// Deepest first, so that each path still leads where it did.
@@ -247,14 +300,30 @@ func (b *before) refuse() ([]string, error) {
 				if _, err := os.Lstat(to); err == nil {
 					to += "-" + isolate.NewID()
 				}
-				if err := os.Rename(path, to); err != nil {
-					return nil, fmt.Errorf("a command created %s, which cannot be renamed: %w", path, err)
+				if err := setAside(path, to); err != nil {
+					failed[path] = true
+					errs = append(errs, fmt.Errorf("a command created %s, which cannot be renamed: %w", path, err))
+					continue
 				}
 				notes = append(notes, fmt.Sprintf("a command may not create %s; it was renamed to %s", path, to))
 			}
 		}
 	}
-	return notes, nil
+	return notes, errors.Join(errs...)
+}
+
+// setAside renames path, opening its directory when the command closed it.
+func setAside(path, to string) error {
+	err := os.Rename(path, to)
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	parent := filepath.Dir(path)
+	info, serr := os.Stat(parent)
+	if serr != nil || os.Chmod(parent, info.Mode().Perm()|0o700) != nil {
+		return err
+	}
+	return os.Rename(path, to)
 }
 
 // restore puts back each link that is gone from a directory still there. What
@@ -280,18 +349,9 @@ func (b *before) restore(dir string) []string {
 // the person's own.
 func (b *before) strangers(dir string) ([]string, error) {
 	var found []string
-	err := walk(dir, func(path string, info fs.FileInfo) (bool, error) {
-		if b.had(path, info) {
-			return true, nil
-		}
-		found = append(found, path)
-		// What is inside a new one is new: a HEAD left in a renamed .git
-		// would still make it a repository.
-		return false, nil
-	})
-	if err != nil {
-		return nil, err
-	}
+	// What is inside a new one is new: a HEAD left in a renamed .git would
+	// still make it a repository.
+	swept := b.sweep(dir, func(path string) { found = append(found, path) })
 	for path := range b.links {
 		info, err := os.Lstat(path)
 		if err == nil && within(path, dir) && !isProtected(path) && !b.had(path, info) {
@@ -299,11 +359,11 @@ func (b *before) strangers(dir string) ([]string, error) {
 		}
 	}
 	if len(found) > 0 {
-		return found, nil
+		return found, swept
 	}
 	g, err := guard(dir, true)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(swept, err)
 	}
 	for _, paths := range [][]string{g.turns, g.whole} {
 		seen := map[string]bool{}
@@ -315,8 +375,8 @@ func (b *before) strangers(dir string) ([]string, error) {
 			}
 		}
 		if len(found) > 0 {
-			return found, nil
+			return found, swept
 		}
 	}
-	return nil, nil
+	return nil, swept
 }

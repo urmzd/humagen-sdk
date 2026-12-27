@@ -1,7 +1,9 @@
 package host_test
 
 import (
+	"bytes"
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -100,3 +102,34 @@ func TestOutsideIsNotThere(t *testing.T) {
 }
 
 func pid() string { return strconv.Itoa(os.Getpid()) }
+
+// Nothing a command leaves in the way stops the rest being set aside.
+func TestRefusingGoesOnPastWhatItCannotDo(t *testing.T) {
+	for name, script := range map[string]string{
+		"a closed directory": "mkdir .vscode zz && chmod 000 zz",
+		"a closed parent":    "mkdir -p s/.git/zzz && echo x > s/.git/HEAD && echo x > s/.git/zzz/f && chmod 500 s/.git/zzz s",
+		"closed around it":   "mkdir -p q/.vscode && chmod 000 q",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			t.Cleanup(func() {
+				_ = filepath.WalkDir(f.repo, func(path string, d fs.DirEntry, _ error) error {
+					if d != nil && d.IsDir() {
+						_ = os.Chmod(path, 0o700)
+					}
+					return nil
+				})
+			})
+			var out bytes.Buffer
+			_, _ = f.inst.Exec(context.Background(), isolate.Command{
+				Argv: []string{"/bin/sh", "-c", "cd \"$D\" && " + script}, Env: map[string]string{"D": f.repo}, HostDirs: []string{f.repo},
+			}, isolate.Stdio{Stdout: &out, Stderr: &out})
+			for _, left := range []string{".vscode", "s/.git", "q/.vscode"} {
+				_ = os.Chmod(filepath.Join(f.repo, "q"), 0o700)
+				if _, err := os.Lstat(filepath.Join(f.repo, filepath.FromSlash(left))); err == nil {
+					t.Errorf("%s was left: %s", left, out.String())
+				}
+			}
+		})
+	}
+}

@@ -139,13 +139,16 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 		p.allow("file-read* file-write*", "subpath", path)
 		p.deny("file-write-unlink", "literal", path)
 	}
+	// Every allow comes before every refusal: the last rule that matches
+	// wins, and one directory may be inside another.
+	var dirs []string
 	for _, raw := range c.HostDirs {
 		dir, err := i.hostDir(raw)
 		if err != nil {
 			return nil, nil, nil, err
 		}
+		dirs = append(dirs, dir)
 		p.allow("file-read* file-write*", "subpath", dir)
-		p.deny("file-write-unlink", "literal", dir)
 		top, paths := readable(dir)
 		for _, path := range paths {
 			p.allow("file-read*", "subpath", path)
@@ -154,6 +157,9 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 			// Git enters it, and opens it to learn its path.
 			p.allow("file-read*", "literal", top)
 		}
+	}
+	for _, dir := range dirs {
+		p.deny("file-write-unlink", "literal", dir)
 		g, err := guard(dir, false)
 		if err != nil {
 			return nil, nil, nil, err

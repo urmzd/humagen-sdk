@@ -43,13 +43,14 @@ func anyCase(re string) string {
 // Protected reports whether rel, under the host directory dir, is a path no
 // command may write. A host that writes files into a command's directory
 // itself asks it, so that its own file tools are no way round the sandbox.
-// Links are followed, as the sandbox follows them. Where git cannot say what
+// Links are followed, as the sandbox follows them, and one that leads out of
+// dir is protected. Where git cannot say what
 // it runs from dir, everything is protected, as no command starts there.
 func Protected(dir, rel string) bool {
 	root, _ := follow(dir)
+	end, _ := follow(root + "/" + filepath.FromSlash(rel))
 	named := filepath.Join(root, filepath.FromSlash(rel))
-	end, _ := follow(named)
-	if isProtected(named) || isProtected(end) {
+	if !within(end, root) || isProtected(named) || isProtected(end) {
 		return true
 	}
 	g, err := guard(root, false)
