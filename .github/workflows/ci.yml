@@ -65,6 +65,30 @@ jobs:
           name: coverage
           path: coverage.out
 
+  # The host sandbox is the machine's own, so it is tested on each one it runs
+  # on. Elsewhere its tests skip; here they may not.
+  host-sandbox:
+    name: Host sandbox
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install bubblewrap and allow user namespaces
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: go test -count=1 -v ./sandbox/isolate/host/
+        env:
+          HUMAGEN_SDK_TEST_HOST: "1"
+
   race:
     name: Race Detector
     runs-on: ubuntu-latest

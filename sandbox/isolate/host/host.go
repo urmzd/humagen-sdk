@@ -1,6 +1,7 @@
 // Package host is an isolate.Driver that runs commands as processes of this
-// machine inside an operating system sandbox: Seatbelt on macOS. Start fails
-// with isolate.ErrUnsupported anywhere else.
+// machine inside an operating system sandbox: Seatbelt on macOS and
+// bubblewrap (bwrap) on Linux. Start fails with isolate.ErrUnsupported
+// anywhere else.
 //
 // A command may write its instance's work, person, temporary and socket
 // directories and the host directories the command names
@@ -22,6 +23,13 @@
 // caller sets Driver.AllowUnenforcedLimits. Timeouts still apply, and every
 // process left in a command's process group is killed when it ends. A process
 // that starts a session of its own survives, still confined.
+//
+// Linux differs in one way that matters. Its sandbox can make what exists
+// read-only but cannot refuse a name, so a command can create a .git, HEAD or
+// editor setting where there was none. The driver renames what it created
+// once the command's processes have all ended, and fails the command. Until
+// then the new entry is there, and it stays if this program dies first. A
+// command there has a loopback of its own, so Loopback opens nothing more.
 //
 // Orthogonality boundary: this package turns paths into a sandbox profile and
 // runs commands under it. It decides nothing about who may ask.
@@ -47,6 +55,14 @@ import (
 // killGrace is how long a timed-out command's processes have between
 // SIGTERM and SIGKILL.
 const killGrace = time.Second
+
+// finish looks at what a command left once every process of it has ended, and
+// returns the paths it had no right to create, now renamed. It is nil where
+// the sandbox itself refuses them.
+type finish func() ([]string, error)
+
+// refusedSuffix makes a protected name one that nothing runs.
+const refusedSuffix = ".sandbox-refused"
 
 // defaultPath is the PATH of a command that names none.
 const defaultPath = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -234,7 +250,7 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	i.mu.Unlock()
 	defer i.running.Done()
 
-	argv, env, err := i.confine(c)
+	argv, env, done, err := i.confine(c)
 	if err != nil {
 		return isolate.ExitStatus{}, err
 	}
@@ -261,6 +277,13 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	if cmd.Process != nil {
 		_ = procgroup.Kill(cmd.Process.Pid)
 	}
+	var refused []string
+	if done != nil {
+		// Whatever ended the command, what it left is looked at.
+		if refused, err = done(); err != nil {
+			return isolate.ExitStatus{}, fmt.Errorf("%w: host: %w", isolate.ErrStart, err)
+		}
+	}
 	if ctx.Err() != nil {
 		select {
 		case <-i.done:
@@ -276,7 +299,15 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	if runErr != nil && !errors.As(runErr, &exitErr) && !errors.Is(runErr, exec.ErrWaitDelay) {
 		return isolate.ExitStatus{}, fmt.Errorf("%w: %w", isolate.ErrStart, runErr)
 	}
-	return isolate.ExitStatus{Code: cmd.ProcessState.ExitCode()}, nil
+	code := cmd.ProcessState.ExitCode()
+	if len(refused) > 0 {
+		_, errw := streams(stdio)
+		for _, r := range refused {
+			fmt.Fprintf(errw, "sandbox: a command may not create %s; it was renamed to %s%s\n", r, r, refusedSuffix)
+		}
+		code = max(code, 1)
+	}
+	return isolate.ExitStatus{Code: code}, nil
 }
 
 // environment is the command's variables, with PATH, HOME and TMPDIR filled
