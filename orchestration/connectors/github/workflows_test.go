@@ -46,6 +46,30 @@ func TestWorkflowRerunUsesExactRunEndpointAndObservesNewerAttempts(t *testing.T)
 	}
 }
 
+// Two runs of one workflow on one commit differ only in what started them.
+func TestWorkflowRunsSayWhatStartedThem(t *testing.T) {
+	const run = `{"id":%d,"name":"CI","event":%q,"head_sha":%q,"run_attempt":1,"status":"completed","conclusion":%q}`
+	push, pull := fmt.Sprintf(run, 1, "push", commitSHA, "failure"), fmt.Sprintf(run, 2, "pull_request", commitSHA, "success")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/runs/1") {
+			_, _ = fmt.Fprint(w, push)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"workflow_runs":[%s,%s]}`, pull, push)
+	}))
+	defer server.Close()
+	api := github.NewHTTPAPIAt(server.URL, "token", server.Client())
+	ref := github.Ref{Owner: "acme", Repo: "repo", Number: 42}
+	page, err := api.WorkflowRuns(t.Context(), ref, commitSHA, 1)
+	if err != nil || len(page.Runs) != 2 || page.Runs[0].Event != "pull_request" || page.Runs[1].Event != "push" {
+		t.Fatalf("runs = %+v, %v", page.Runs, err)
+	}
+	one, err := api.WorkflowRun(t.Context(), ref, 1)
+	if err != nil || one != page.Runs[1] {
+		t.Fatalf("run = %+v, %v, want %+v", one, err, page.Runs[1])
+	}
+}
+
 func TestWorkflowListsKeepPaginationAndCommitFilter(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("head_sha") != commitSHA || r.URL.Query().Get("page") != "2" {
