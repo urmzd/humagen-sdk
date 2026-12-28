@@ -36,9 +36,10 @@
 // editor setting where there was none. The driver renames what it created
 // once the command's processes have all ended, puts back a link the command
 // removed from such a place, and fails the command. Until then the new entry
-// is there, and it stays if this program dies first. A directory that holds
-// protected files may be moved, and they stay as they were in it. A command
-// there has a loopback of its own, so Loopback opens nothing more.
+// is there, and it stays if this program dies first. A directory above a
+// protected path is a mount of its own: it cannot be moved, and a rename
+// between it and another directory fails with EXDEV, where mv copies instead.
+// A command there has a loopback of its own, so Loopback opens nothing more.
 //
 // Orthogonality boundary: this package turns paths into a sandbox profile and
 // runs commands under it. It decides nothing about who may ask.
