@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"syscall"
 
 	"github.com/urmzd/humagen-sdk/sandbox/isolate"
@@ -23,6 +24,12 @@ const readOnly = "--ro-bind"
 // maxEntries bounds the walk of a host directory, before and after each
 // command. A larger one is refused rather than left partly looked at.
 const maxEntries = 500_000
+
+// maxPath bounds the paths looked at, in bytes. The system takes none longer
+// than 4,095: this leaves room for one more name and for refusedSuffix. No
+// command starts where there is a longer one, so any found after a command is
+// its own.
+const maxPath = 3500
 
 // refusedSuffix makes a protected name one that nothing runs.
 const refusedSuffix = ".sandbox-refused"
@@ -60,6 +67,9 @@ type before struct {
 	// may be removed, and its inode is then another file's to have: only the
 	// same path leading to the same place is the same link.
 	links map[string]string
+	// turns and whole are what guard found, there or not. They hold after
+	// the command whatever a second look finds.
+	turns, whole []string
 }
 
 // note records the entry at path, and reports whether it is to be mounted.
@@ -84,10 +94,13 @@ func (b *before) had(path string, info fs.FileInfo) bool {
 }
 
 // add takes in what is protected in dir and returns the paths to mount
-// read-only.
-func (b *before) add(dir string) ([]string, error) {
+// read-only, and the directories to hold in place.
+func (b *before) add(dir string) (mounts, held []string, err error) {
+	// What is moved up here must then be short enough to look at.
+	if len(dir) > maxPath/2 {
+		return nil, nil, fmt.Errorf("the path of %s is too long", dir)
+	}
 	b.dirs = append(b.dirs, dir)
-	var mounts []string
 	note := func(path string, info fs.FileInfo) error {
 		mount, err := b.note(path, info)
 		if mount {
@@ -95,22 +108,28 @@ func (b *before) add(dir string) ([]string, error) {
 		}
 		return err
 	}
-	err := walk(dir, func(path string, info fs.FileInfo) (bool, error) { return true, note(path, info) })
+	err = walk(dir, func(path string, info fs.FileInfo) (bool, error) { return true, note(path, info) })
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	g, err := guard(dir, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	for _, path := range append(g.turns, g.whole...) {
+	b.turns, b.whole = append(b.turns, g.turns...), append(b.whole, g.whole...)
+	for _, path := range slices.Concat(g.turns, g.whole) {
 		if info, err := os.Lstat(path); err == nil {
 			if err := note(path, info); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
-	return mounts, nil
+	for _, path := range g.passed {
+		if _, err := os.Lstat(path); err == nil {
+			held = append(held, path)
+		}
+	}
+	return mounts, held, nil
 }
 
 // walk calls found for each entry under dir with a protected name, and does
@@ -132,6 +151,9 @@ func walk(dir string, found func(path string, info fs.FileInfo) (skip bool, err 
 		if seen++; seen > maxEntries {
 			return fmt.Errorf("%s holds more than %d entries", dir, maxEntries)
 		}
+		if len(path) > maxPath {
+			return fmt.Errorf("%s holds a path of more than %d bytes", dir, maxPath)
+		}
 		if path == dir || !isProtected(path) {
 			return nil
 		}
@@ -149,8 +171,35 @@ func walk(dir string, found func(path string, info fs.FileInfo) (skip bool, err 
 
 // sweep is walk for after a command: it has no bound and stops at nothing,
 // because what it does not reach stays where the person will run it. A
-// directory the command closed is opened again to be looked at.
-func (b *before) sweep(dir string, found func(path string)) error {
+// directory the command closed is opened again to be looked at, and one whose
+// path is too long is moved up first. It returns where to, if anywhere.
+func (b *before) sweep(dir string, found func(path string)) (string, error) {
+	var errs []error
+	up, moved := "", 0
+	for todo := []string{dir}; len(todo) > 0; todo = todo[1:] {
+		deep, err := b.look(todo[0], found)
+		errs = append(errs, err)
+		for _, path := range deep {
+			if up == "" {
+				up = filepath.Join(dir, "too-deep"+refusedSuffix+"-"+isolate.NewID())
+				errs = append(errs, opening(func() error { return os.Mkdir(up, 0o700) }, dir))
+			}
+			to := filepath.Join(up, strconv.Itoa(moved))
+			// A directory that goes to another has its ".." written.
+			if err := opening(func() error { return os.Rename(path, to) }, filepath.Dir(path), path); err != nil {
+				errs = append(errs, fmt.Errorf("a command made a path too long to look at, which cannot be moved: %w", err))
+				continue
+			}
+			moved++
+			todo = append(todo, to)
+		}
+	}
+	return up, errors.Join(errs...)
+}
+
+// look calls found for each new entry under dir with a protected name, and
+// returns what it did not enter because its path is too long.
+func (b *before) look(dir string, found func(path string)) (deep []string, err error) {
 	var errs []error
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -158,6 +207,16 @@ func (b *before) sweep(dir string, found func(path string)) error {
 		}
 		if err != nil {
 			errs = append(errs, err)
+			return nil
+		}
+		if len(path) > maxPath && path != dir {
+			if d.IsDir() {
+				deep = append(deep, path)
+				return filepath.SkipDir
+			}
+			if isProtected(path) {
+				deep = append(deep, path)
+			}
 			return nil
 		}
 		info, err := d.Info()
@@ -182,21 +241,28 @@ func (b *before) sweep(dir string, found func(path string)) error {
 		found(path)
 		return nil
 	})
-	return errors.Join(errs...)
+	return deep, errors.Join(errs...)
 }
 
 // pinned mounts each path read-only, and every directory between it and dir
-// onto itself: a mount point cannot be moved aside, edited elsewhere and
-// replaced. Parents come first, since a later mount covers an earlier one.
-func pinned(dir string, mounts []string) []string {
+// onto itself, as it does those in held: a mount point cannot be moved aside,
+// edited elsewhere and replaced. Parents come first, since a later mount
+// covers an earlier one.
+func pinned(dir string, mounts, held []string) []string {
 	kind := map[string]string{}
-	for _, path := range mounts {
-		for _, up := range above(path, dir) {
-			if kind[up] == "" {
-				kind[up] = "--bind"
+	hold := func(paths ...string) {
+		for _, path := range paths {
+			if kind[path] == "" {
+				kind[path] = "--bind"
 			}
 		}
+	}
+	for _, path := range mounts {
+		hold(above(path, dir)...)
 		kind[path] = readOnly
+	}
+	for _, path := range held {
+		hold(append(above(path, dir), path)...)
 	}
 	// Nothing below a read-only directory is opened again.
 	for path := range kind {
@@ -278,11 +344,11 @@ func (i *instance) confine(c isolate.Command) ([]string, []string, finish, error
 		opened = append(opened, dir)
 	}
 	for _, dir := range opened {
-		mounts, err := was.add(dir)
+		mounts, held, err := was.add(dir)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("%w: host: %w", isolate.ErrUnsupported, err)
 		}
-		argv = append(argv, pinned(dir, mounts)...)
+		argv = append(argv, pinned(dir, mounts, held)...)
 	}
 
 	work := filepath.Join(i.root, "work", filepath.FromSlash(c.Dir))
@@ -318,7 +384,10 @@ func (b *before) refuse() ([]string, error) {
 			}
 			notes = append(notes, b.restore(dir)...)
 			// What could be found is set aside even when not all could.
-			found, err := b.strangers(dir)
+			found, moved, err := b.strangers(dir)
+			if moved != "" {
+				notes = append(notes, fmt.Sprintf("a command made a path too long to look at in %s; what lies below it was moved to %s", dir, moved))
+			}
 			found = slices.DeleteFunc(found, func(path string) bool { return failed[path] })
 			if len(found) == 0 {
 				errs = append(errs, err)
@@ -327,11 +396,8 @@ func (b *before) refuse() ([]string, error) {
 			// Deepest first, so that each path still leads where it did.
 			sort.Sort(sort.Reverse(sort.StringSlice(found)))
 			for _, path := range found {
-				to := path + refusedSuffix
-				if _, err := os.Lstat(to); err == nil {
-					to += "-" + isolate.NewID()
-				}
-				if err := setAside(path, to); err != nil {
+				to := aside(path)
+				if err := opening(func() error { return os.Rename(path, to) }, filepath.Dir(path)); err != nil {
 					failed[path] = true
 					errs = append(errs, fmt.Errorf("a command created %s, which cannot be renamed: %w", path, err))
 					continue
@@ -343,18 +409,34 @@ func (b *before) refuse() ([]string, error) {
 	return notes, errors.Join(errs...)
 }
 
-// setAside renames path, opening its directory when the command closed it.
-func setAside(path, to string) error {
-	err := os.Rename(path, to)
+// maxName is the longest name a file system takes, in bytes.
+const maxName = 255
+
+// aside is a free name beside path that nothing runs.
+func aside(path string) string {
+	dir, name := filepath.Split(path)
+	to := path + refusedSuffix
+	if _, err := os.Lstat(to); err == nil || len(name)+len(refusedSuffix) > maxName {
+		end := refusedSuffix + "-" + isolate.NewID()
+		to = filepath.Join(dir, name[:min(len(name), maxName-len(end))]+end)
+	}
+	return to
+}
+
+// opening does what do does, and again once the directories among paths are
+// open to the person, when the command closed one.
+func opening(do func() error, paths ...string) error {
+	err := do()
 	if !errors.Is(err, fs.ErrPermission) {
 		return err
 	}
-	parent := filepath.Dir(path)
-	info, serr := os.Stat(parent)
-	if serr != nil || os.Chmod(parent, info.Mode().Perm()|0o700) != nil {
-		return err
+	for _, path := range paths {
+		info, serr := os.Lstat(path)
+		if serr != nil || info.IsDir() && os.Chmod(path, info.Mode().Perm()|0o700) != nil {
+			return err
+		}
 	}
-	return os.Rename(path, to)
+	return do()
 }
 
 // restore puts back each link that is gone from a directory still there. What
@@ -377,12 +459,11 @@ func (b *before) restore(dir string) []string {
 // where something would run them: under a protected name or in a link's place,
 // else on the way to a guarded place, else in one. A link on the way is set
 // aside before what it leads to is judged, since that may be a directory of
-// the person's own.
-func (b *before) strangers(dir string) ([]string, error) {
-	var found []string
+// the person's own. It also returns where sweep moved anything to.
+func (b *before) strangers(dir string) (found []string, moved string, err error) {
 	// What is inside a new one is new: a HEAD left in a renamed .git would
 	// still make it a repository.
-	swept := b.sweep(dir, func(path string) { found = append(found, path) })
+	moved, swept := b.sweep(dir, func(path string) { found = append(found, path) })
 	for path := range b.links {
 		info, err := os.Lstat(path)
 		if err == nil && within(path, dir) && !isProtected(path) && !b.had(path, info) {
@@ -390,24 +471,23 @@ func (b *before) strangers(dir string) ([]string, error) {
 		}
 	}
 	if len(found) > 0 {
-		return found, swept
+		return found, moved, swept
 	}
+	// An error is no reason to leave what was found, here or before.
 	g, err := guard(dir, true)
-	if err != nil {
-		return nil, errors.Join(swept, err)
-	}
-	for _, paths := range [][]string{g.turns, g.whole} {
+	err = errors.Join(swept, err)
+	for _, paths := range [][]string{slices.Concat(g.turns, b.turns), slices.Concat(g.whole, b.whole)} {
 		seen := map[string]bool{}
 		for _, path := range paths {
 			info, err := os.Lstat(path)
-			if err == nil && path != dir && !seen[path] && !b.had(path, info) {
+			if err == nil && path != dir && within(path, dir) && !seen[path] && !b.had(path, info) {
 				seen[path] = true
 				found = append(found, path)
 			}
 		}
 		if len(found) > 0 {
-			return found, swept
+			return found, moved, err
 		}
 	}
-	return nil, swept
+	return nil, moved, err
 }

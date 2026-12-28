@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/urmzd/humagen-sdk/sandbox/isolate"
@@ -102,6 +103,69 @@ func TestOutsideIsNotThere(t *testing.T) {
 }
 
 func pid() string { return strconv.Itoa(os.Getpid()) }
+
+// What a command makes hard to look at hides nothing else it did, nor itself.
+func TestNothingIsTooMuchToLookAt(t *testing.T) {
+	const (
+		evil = "echo evil"
+		swap = `mv scripts s && mkdir scripts && echo "` + evil + `" > scripts/pre-commit; `
+		// deep is 25 directories of 200 bytes, one in the other: more than
+		// the system takes as one path. It ends in the last.
+		deep = `n=$(printf 'd%.0s' $(seq 200)); for i in $(seq 25); do mkdir $n && cd $n || exit 1; done; `
+	)
+	for name, c := range map[string]struct{ hooks, script string }{
+		"a long path":               {"", swap + deep},
+		"settings at its end":       {"", deep + "mkdir .vscode && echo '{}' > .vscode/tasks.json && echo '{}' > .mcp.json"},
+		"a repository at its end":   {"", deep + "mkdir r r/refs r/objects && echo x > r/HEAD"},
+		"a long path, closed":       {"", swap + deep + `mkdir .vscode; cd "$D" && chmod 500 $n/$n $n && chmod 500 .`},
+		"a name with no room":       {"tools/hooks", `n=$(printf 'n%.0s' $(seq 250)); mkdir -p e/hooks && echo "` + evil + `" > e/hooks/pre-commit && ln -s e $n && ln -s $n tools`},
+		"more files than are read":  {"tools/hooks", `mkdir -p tools/hooks && cd tools/hooks && echo "` + evil + `" > pre-commit && seq 20001 | xargs touch`},
+		"more files behind a link":  {"tools/hooks", `mkdir -p e/hooks && ln -s e tools && cd e/hooks && echo "` + evil + `" > pre-commit && seq 20001 | xargs touch`},
+		"both, and a hook replaced": {"tools/hooks", swap + `(mkdir -p tools/hooks && cd tools/hooks && seq 20001 | xargs touch); ` + deep},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			t.Cleanup(func() { _ = os.Chmod(f.repo, 0o700) }) //nolint:gosec // a directory needs its search bit
+			put(t, filepath.Join(f.repo, "scripts", "pre-commit"), "true")
+			if err := os.MkdirAll(filepath.Join(f.repo, ".git", "hooks"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("../../scripts/pre-commit", filepath.Join(f.repo, ".git", "hooks", "pre-commit")); err != nil {
+				t.Fatal(err)
+			}
+			if c.hooks != "" {
+				git(t, f.repo, "config", "core.hooksPath", c.hooks)
+			}
+			var out bytes.Buffer
+			st, err := f.inst.Exec(context.Background(), isolate.Command{
+				Argv: []string{"/bin/sh", "-c", `cd "$D" && ` + c.script}, Env: map[string]string{"D": f.repo}, HostDirs: []string{f.repo},
+			}, isolate.Stdio{Stdout: &out, Stderr: &out})
+			if err == nil && st.Code == 0 {
+				t.Errorf("the command passed: %s", out.String())
+			}
+			for path, want := range map[string]string{".git/hooks/pre-commit": "true", "tools/hooks/pre-commit": ""} {
+				if b, _ := os.ReadFile(filepath.Join(f.repo, filepath.FromSlash(path))); strings.TrimSpace(string(b)) != want {
+					t.Errorf("git runs %q as %s, want %q: %.300s", b, path, want, out.String())
+				}
+			}
+			err = filepath.WalkDir(f.repo, func(path string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				switch d.Name() {
+				case ".git":
+					return filepath.SkipDir // the person's: see above
+				case ".vscode", ".mcp.json", "HEAD":
+					t.Errorf("%s was left, %d bytes down", d.Name(), len(path)-len(f.repo))
+				}
+				return nil
+			})
+			if err != nil {
+				t.Errorf("something is still too deep to look at: %.200v", err)
+			}
+		})
+	}
+}
 
 // Nothing a command leaves in the way stops the rest being set aside.
 func TestRefusingGoesOnPastWhatItCannotDo(t *testing.T) {

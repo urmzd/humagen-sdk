@@ -73,7 +73,8 @@ func (g *guarded) links(dir, root string) {
 // guard finds what git would run from in the repositories in dir, and in
 // those dir is in, and what protected links in dir lead to. It fails when git
 // cannot say where a repository's hooks are, since nothing would then protect
-// them.
+// them. It then goes on, and still returns the rest: a command that has ended
+// must not keep one place by making another hard to look at.
 //
 // It looks below every directory but node_modules, which package managers
 // fill without repositories, and below that too when all is set.
@@ -90,9 +91,7 @@ func guard(dir string, all bool) (guarded, error) {
 		}
 		if _, err := os.Lstat(filepath.Join(up, ".git")); err == nil {
 			tree = true
-			if err := g.checkout(dir, up); err != nil {
-				return guarded{}, err
-			}
+			g.err = errors.Join(g.err, g.checkout(dir, up))
 		}
 	}
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -109,25 +108,22 @@ func guard(dir string, all bool) (guarded, error) {
 			return nil
 		}
 		if err != nil {
-			return err
+			g.err = errors.Join(g.err, err)
+			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 && isProtected(path) {
 			g.add(dir, "/", path)
 		}
 		switch {
 		case strings.EqualFold(d.Name(), ".git"):
-			if err := g.checkout(dir, filepath.Dir(path)); err != nil {
-				return err
-			}
+			g.err = errors.Join(g.err, g.checkout(dir, filepath.Dir(path)))
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
 		case strings.EqualFold(d.Name(), "HEAD") && !d.IsDir() && isRepository(filepath.Dir(path)):
 			repo := filepath.Dir(path)
 			g.add(dir, "/", repo)
-			if err := g.hooks(dir, repo); err != nil {
-				return err
-			}
+			g.err = errors.Join(g.err, g.hooks(dir, repo))
 			return filepath.SkipDir // the rest of the repository
 		case d.IsDir() && d.Name() == "node_modules" && !all:
 			return filepath.SkipDir
@@ -135,7 +131,7 @@ func guard(dir string, all bool) (guarded, error) {
 		return nil
 	})
 	if err = errors.Join(err, g.err); err != nil {
-		return guarded{}, fmt.Errorf("%w: host: %w", isolate.ErrUnsupported, err)
+		return g, fmt.Errorf("%w: host: %w", isolate.ErrUnsupported, err)
 	}
 	return g, nil
 }
