@@ -103,6 +103,30 @@ func TestNothingACommandWroteIsRun(t *testing.T) {
 	}
 }
 
+// A command cannot change where ".." in the path to the hooks goes up from.
+func TestTheWayToTheHooksStays(t *testing.T) {
+	for name, script := range map[string]string{
+		"a link":              "mv x x2; mkdir -p e/sub e/githooks; echo evil > e/githooks/pre-commit; ln -s e/sub x",
+		"a link further down": "mv x/y x/z; mkdir -p e/a/b e/githooks; echo evil > e/githooks/pre-commit; ln -s ../e/a/b x/y",
+		"the hooks":           "echo evil > githooks/pre-commit",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			put(t, filepath.Join(f.repo, "githooks", "pre-commit"), "#!/bin/sh\n")
+			put(t, filepath.Join(f.repo, "x", "y", "a.txt"), "a")
+			git(t, f.repo, "config", "core.hooksPath", "x/y/../../githooks")
+			_, out := f.run(t, f.repo, script)
+			hook := f.repo + "/x/y/../../githooks/pre-commit" // not cleaned: git's own path
+			if b, err := os.ReadFile(hook); err != nil || string(b) != "#!/bin/sh\n" {
+				t.Errorf("git runs %q, %v: %s", b, err, out)
+			}
+			if code, out := f.run(t, f.repo, "echo b > x/y/a.txt && echo b > x/b.txt && rm x/b.txt"); code != 0 {
+				t.Errorf("work in the directory: exit %d: %s", code, out)
+			}
+		})
+	}
+}
+
 // A session in part of a repository reads its history, and no more of it.
 func TestBelowTheTopOfARepository(t *testing.T) {
 	f := setup(t)
