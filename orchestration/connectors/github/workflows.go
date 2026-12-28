@@ -20,9 +20,14 @@ type WorkflowAPI interface {
 
 // WorkflowRun records GitHub's observed attempt, status and conclusion.
 // Requested marks a rerun request, never a claim that execution passed.
+//
+// Event is what started it, such as push or pull_request. A workflow that runs
+// on both has a run of each on one commit, and GitHub shows both: only a newer
+// run with the same Name and Event replaces one.
 type WorkflowRun struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
+	Event      string `json:"event,omitempty"`
 	HeadSHA    string `json:"head_sha"`
 	Attempt    int    `json:"run_attempt"`
 	Status     string `json:"status"`
