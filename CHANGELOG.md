@@ -1,5 +1,25 @@
 # Changelog
 
+<!-- sr:release 0.92.1 -->
+## 0.92.1 (2026-12-28)
+
+### Bug Fixes
+
+- **sandbox**: write an empty file without waiting for the end of its input (#319) ([0f3a12f](https://github.com/urmzd/humagen-sdk/commit/0f3a12f44fefd70ee6ec87cc6aff9ea813bfb7d6))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.92.0...v0.92.1)
+
+
+<!-- sr:release 0.92.0 -->
+## 0.92.0 (2026-12-28)
+
+### Features
+
+- **github**: say what started a workflow run (#318) ([7fa6430](https://github.com/urmzd/humagen-sdk/commit/7fa64304e06493e4caf81cdffdfbed65d2f59f30))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.91.2...v0.92.0)
+
+
 <!-- sr:release 0.91.2 -->
 ## 0.91.2 (2026-12-28)
 
