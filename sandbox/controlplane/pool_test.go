@@ -17,7 +17,7 @@ import (
 )
 
 // gate is a tool that blocks every call until released, recording how many
-// calls run at once and the order they started in.
+// calls run at once, and reporting each as it starts.
 type gate struct {
 	release chan struct{}
 	started chan string
@@ -25,7 +25,6 @@ type gate struct {
 	mu      sync.Mutex
 	running int
 	peak    int
-	order   []string
 	ctxErrs atomic.Int32 // calls that ended because their context did
 }
 
@@ -37,7 +36,6 @@ func (g *gate) call(ctx context.Context, _ tool.Runtime, in []byte) ([]byte, err
 	g.mu.Lock()
 	g.running++
 	g.peak = max(g.peak, g.running)
-	g.order = append(g.order, string(in))
 	g.mu.Unlock()
 	defer func() {
 		g.mu.Lock()
@@ -141,6 +139,14 @@ func TestPoolBoundsConcurrencyAndRunsInOrder(t *testing.T) {
 		t.Fatalf("pending gauge = %v, want 3", got)
 	}
 
+	// The backlog drains oldest first. One call ends at a time: two nodes
+	// freed at once start their next tasks in either order.
+	for _, want := range []string{"c", "d", "e"} {
+		g.release <- struct{}{}
+		if got := g.waitStarted(t, 1)[0]; got != want {
+			t.Fatalf("%s started next, want %s", got, want)
+		}
+	}
 	close(g.release)
 	for _, id := range ids {
 		res := awaitResult(t, plane, "svc", id)
@@ -152,11 +158,6 @@ func TestPoolBoundsConcurrencyAndRunsInOrder(t *testing.T) {
 	defer g.mu.Unlock()
 	if g.peak != 2 {
 		t.Fatalf("peak concurrency = %d, want 2", g.peak)
-	}
-	// The two first tasks start in either order; the backlog drains
-	// oldest first.
-	if got := g.order[2:]; got[0] != "c" || got[1] != "d" || got[2] != "e" {
-		t.Fatalf("backlog ran in order %v, want c d e", g.order)
 	}
 }
 
