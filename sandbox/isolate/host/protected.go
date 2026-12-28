@@ -47,8 +47,9 @@ func anyCase(re string) string {
 // dir is protected. Where git cannot say what
 // it runs from dir, everything is protected, as no command starts there.
 func Protected(dir, rel string) bool {
-	root, _ := follow(dir)
-	end, _ := follow(root + "/" + filepath.FromSlash(rel))
+	root, _, _ := follow("/", dir)
+	asked := root + "/" + strings.TrimRight(filepath.FromSlash(rel), "/")
+	end, _, _ := follow("/", asked)
 	named := filepath.Join(root, filepath.FromSlash(rel))
 	if !within(end, root) || isProtected(named) || isProtected(end) {
 		return true
@@ -63,8 +64,11 @@ func Protected(dir, rel string) bool {
 		}
 	}
 	// The entry itself, for a caller that replaces or removes a link.
-	parent, _ := follow(filepath.Dir(named))
-	entry := filepath.Join(parent, filepath.Base(named))
+	entry := end
+	if up, name := filepath.Split(asked); name != "." && name != ".." {
+		parent, _, _ := follow("/", up)
+		entry = filepath.Join(parent, name)
+	}
 	for _, path := range g.turns {
 		if strings.EqualFold(entry, path) {
 			return true

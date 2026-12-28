@@ -110,11 +110,12 @@ func (p *profile) deny(ops, filter, path string) {
 	fmt.Fprintf(&p.rules, "(deny %s (%s %s))\n", ops, filter, p.param(path))
 }
 
-// guard refuses writes to what g names, and moving a directory above one.
+// guard refuses writes to what g names, and moving a directory on the way to
+// one.
 func (p *profile) guard(dir string, g guarded) {
 	kept := map[string]bool{}
-	keep := func(path string) {
-		for _, up := range above(path, dir) {
+	keep := func(paths ...string) {
+		for _, up := range paths {
 			if !kept[up] {
 				kept[up] = true
 				p.deny("file-write-unlink", "literal", up)
@@ -123,11 +124,14 @@ func (p *profile) guard(dir string, g guarded) {
 	}
 	for _, path := range g.whole {
 		p.deny("file-write*", "subpath", path)
-		keep(path)
+		keep(above(path, dir)...)
 	}
 	for _, path := range g.turns {
 		p.deny("file-write*", "literal", path)
-		keep(path)
+		keep(above(path, dir)...)
+	}
+	for _, path := range g.passed {
+		keep(append(above(path, dir), path)...)
 	}
 }
 

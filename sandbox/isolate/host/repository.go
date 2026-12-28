@@ -22,6 +22,10 @@ type guarded struct {
 	// turns are the names on the way to one that are links, or not there
 	// yet. Another link in such a place would lead git elsewhere.
 	turns []string
+	// passed are directories a path to one enters and leaves again by "..".
+	// Were another directory or a link in such a place, ".." would lead git
+	// elsewhere. Only the name is guarded, not what is inside.
+	passed []string
 	// seen are the directories already looked in for links, and err what
 	// stopped a look: without it nothing would protect what they lead to.
 	seen map[string]bool
@@ -59,7 +63,7 @@ func (g *guarded) links(dir, root string) {
 			return filepath.SkipDir // contents, which git does not run
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			g.add(dir, path)
+			g.add(dir, "/", path)
 		}
 		return nil
 	})
@@ -108,7 +112,7 @@ func guard(dir string) (guarded, error) {
 			return err
 		}
 		if d.Type()&fs.ModeSymlink != 0 && isProtected(path) {
-			g.add(dir, path)
+			g.add(dir, "/", path)
 		}
 		switch {
 		case strings.EqualFold(d.Name(), ".git"):
@@ -120,7 +124,7 @@ func guard(dir string) (guarded, error) {
 			}
 		case strings.EqualFold(d.Name(), "HEAD") && !d.IsDir() && isRepository(filepath.Dir(path)):
 			repo := filepath.Dir(path)
-			g.add(dir, repo)
+			g.add(dir, "/", repo)
 			if err := g.hooks(dir, repo); err != nil {
 				return err
 			}
@@ -155,21 +159,23 @@ func isRepository(dir string) bool {
 // checkout adds the repository of the working tree at top, and its hooks.
 func (g *guarded) checkout(dir, top string) error {
 	dotgit := filepath.Join(top, ".git")
-	g.add(dir, dotgit)
+	g.add(dir, "/", dotgit)
 	if info, err := os.Stat(dotgit); err == nil && info.IsDir() {
-		end, _ := follow(dotgit)
+		end, _, _ := follow("/", dotgit)
 		g.links(dir, end)
 	}
-	if named, ok := pointer(dotgit, "gitdir: ", top); ok {
-		g.add(dir, named)
-		record, err := filepath.EvalSymlinks(named)
+	if named, ok := pointer(dotgit, "gitdir: "); ok {
+		g.add(dir, top, named)
+		record, err := filepath.EvalSymlinks(from(top, named))
 		if err != nil {
 			return nil // it leads nowhere, so git runs nothing here
 		}
 		g.links(dir, record)
-		if common, ok := gitPath(filepath.Join(record, "commondir"), "", record); ok {
-			g.add(dir, common)
-			g.links(dir, common)
+		if named, ok := pointer(filepath.Join(record, "commondir"), ""); ok {
+			g.add(dir, record, named)
+			if common, err := filepath.EvalSymlinks(from(record, named)); err == nil {
+				g.links(dir, common)
+			}
 		}
 	}
 	return g.hooks(dir, top)
@@ -181,20 +187,20 @@ func (g *guarded) hooks(dir, top string) error {
 	if err != nil || path == "" {
 		return err
 	}
-	switch end, _ := follow(path); {
+	switch end, _, _ := follow(top, path); {
 	case within(dir, end):
 		g.whole = append(g.whole, dir) // dir is in the hooks
 	case !within(end, dir):
 		g.links(dir, end) // hooks elsewhere may link into dir
 	}
-	g.add(dir, path)
+	g.add(dir, top, path)
 	return nil
 }
 
-// add guards path, where it is in dir. What a protected name covers already
-// stays with that name's rule.
-func (g *guarded) add(dir, path string) {
-	end, turns := follow(path)
+// add guards path, read from base, where it is in dir. What a protected name
+// covers already stays with that name's rule.
+func (g *guarded) add(dir, base, path string) {
+	end, turns, passed := follow(base, path)
 	if within(end, dir) && !isProtected(end) {
 		g.whole = append(g.whole, end)
 	}
@@ -206,6 +212,11 @@ func (g *guarded) add(dir, path string) {
 	for _, turn := range turns {
 		if within(turn, dir) && !isProtected(turn) {
 			g.turns = append(g.turns, turn)
+		}
+	}
+	for _, at := range passed {
+		if within(at, dir) && !within(dir, at) && !isProtected(at) {
+			g.passed = append(g.passed, at)
 		}
 	}
 }
@@ -221,7 +232,8 @@ func above(path, dir string) []string {
 }
 
 // configuredHooks is where the configuration of the repository at top says
-// its hooks are, or empty. Git only reads configuration to answer this.
+// its hooks are, as written and so relative to top, or empty. Git only reads
+// configuration to answer this.
 func configuredHooks(top string) (string, error) {
 	cmd := exec.Command("git", "-C", top, "config", "--path", "--get", "core.hooksPath") //nolint:gosec // top is in the caller's own directory, or holds it
 	// Some would name another repository, and a trace would look like an error.
@@ -241,24 +253,33 @@ func configuredHooks(top string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: host: git cannot say where the hooks of %s are: %w", isolate.ErrUnsupported, top, err)
 	}
-	path := strings.TrimRight(string(out), "\n")
-	if path != "" && !filepath.IsAbs(path) {
-		path = filepath.Join(top, path)
+	return strings.TrimRight(string(out), "\n"), nil
+}
+
+// from is path as read in base. It is not cleaned: ".." goes up from where the
+// names before it lead, so taking it out of the text would name another path
+// than the system's.
+func from(base, path string) string {
+	if filepath.IsAbs(path) {
+		return path
 	}
-	return path, nil
+	return base + "/" + path
 }
 
 // maxLinks is how many links follow takes before it stops, as a system does.
 const maxLinks = 40
 
-// follow is where path leads, and each name on the way that is a link or is
-// not there yet.
-func follow(path string) (string, []string) {
-	// Not cleaned: ".." goes up from where the names before it lead, so
-	// taking it out of the text would follow another path than the system.
-	split := func(p string) []string { return strings.Split(p, "/") }
+// follow is where path leads when read from base, and what on the way decides
+// that: turns are the names that are links or not there yet, and passed the
+// directories it enters and leaves again by "..". The directory a path or a
+// link is read from is not one of those: moved, it takes both along.
+func follow(base, path string) (end string, turns, passed []string) {
+	split := func(p string) []string { return strings.Split(p, "/") } // not cleaned, as in from
 	at, rest := "/", split(path)
-	var turns []string
+	if !filepath.IsAbs(path) && base != "/" {
+		at, turns, _ = follow("/", base)
+	}
+	start := at // where the text now followed is read from
 	for links := 0; len(rest) > 0; {
 		name := rest[0]
 		rest = rest[1:]
@@ -266,6 +287,9 @@ func follow(path string) (string, []string) {
 			continue
 		}
 		if name == ".." {
+			if !within(start, at) {
+				passed = append(passed, at)
+			}
 			at = filepath.Dir(at)
 			continue
 		}
@@ -278,6 +302,7 @@ func follow(path string) (string, []string) {
 				if filepath.IsAbs(to) {
 					at = "/"
 				}
+				start = at
 				rest = append(split(to), rest...)
 				continue
 			}
@@ -287,7 +312,7 @@ func follow(path string) (string, []string) {
 		}
 		at = next
 	}
-	return at, turns
+	return at, turns, passed
 }
 
 // readable are the paths outside dir that git needs to read the repository
@@ -367,16 +392,16 @@ func linkedRepository(top string) string {
 
 // gitPath is where the path a git pointer file holds leads, if anywhere.
 func gitPath(file, prefix, base string) (string, bool) {
-	path, ok := pointer(file, prefix, base)
+	path, ok := pointer(file, prefix)
 	if !ok {
 		return "", false
 	}
-	resolved, err := filepath.EvalSymlinks(path)
+	resolved, err := filepath.EvalSymlinks(from(base, path))
 	return resolved, err == nil
 }
 
-// pointer reads the path a git pointer file holds, relative to base.
-func pointer(file, prefix, base string) (string, bool) {
+// pointer reads the path a git pointer file holds, as written.
+func pointer(file, prefix string) (string, bool) {
 	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
 		return "", false
 	}
@@ -385,11 +410,5 @@ func pointer(file, prefix, base string) (string, bool) {
 		return "", false
 	}
 	path, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), prefix)
-	if !ok || path == "" {
-		return "", false
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(base, path)
-	}
-	return path, true
+	return path, ok && path != ""
 }

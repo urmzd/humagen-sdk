@@ -99,6 +99,24 @@ func TestProtectedResolvesDotDotAsTheSystemDoes(t *testing.T) {
 	}
 }
 
+// A name git waits for is protected by whatever way a host reaches it.
+func TestProtectedFindsTheEntryBehindDotDot(t *testing.T) {
+	f := setup(t)
+	put(t, filepath.Join(f.repo, "a", "b", "keep"), "")
+	git(t, f.repo, "config", "core.hooksPath", "a/tools/hooks")
+	if err := os.Symlink("a/b", filepath.Join(f.repo, "x")); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"a/tools", "x/../tools", "x/../tools/"} {
+		if !host.Protected(f.repo, path) {
+			t.Errorf("Protected(%q) = false", path)
+		}
+	}
+	if host.Protected(f.repo, "x/../other") {
+		t.Error("Protected refuses an ordinary name")
+	}
+}
+
 // A host that writes for a command follows no link, so none swapped in
 // between the check and the write leads it anywhere.
 func TestWriteFile(t *testing.T) {
