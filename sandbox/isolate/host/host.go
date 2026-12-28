@@ -36,7 +36,9 @@
 // editor setting where there was none. The driver renames what it created
 // once the command's processes have all ended, puts back a link the command
 // removed from such a place, and fails the command. Until then the new entry
-// is there, and it stays if this program dies first. A directory on the
+// is there, and it stays if this program dies first. So that no command takes
+// another's files for the person's own, this program's commands in the same
+// directory, or in one inside the other, take turns. A directory on the
 // way to a protected path is a mount of its own: it cannot be moved, and a rename
 // between it and another directory fails with EXDEV, where mv copies instead.
 // A command there has a loopback of its own, so Loopback opens nothing more.
