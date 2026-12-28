@@ -830,6 +830,11 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	defer i.running.Done()
 
 	args := []string{"exec", flagWorkdir, dir}
+	// Only an input that says it is empty is left out: reading ahead in any
+	// other could wait for a program that expects the command to speak first.
+	if l, ok := stdio.Stdin.(interface{ Len() int }); ok && l.Len() == 0 {
+		stdio.Stdin = nil // see contents
+	}
 	if stdio.Stdin != nil {
 		args = append(args, "--interactive")
 	}
