@@ -235,10 +235,3 @@ func (i *instance) hostDir(raw string) (string, error) {
 	}
 	return dir, nil
 }
-
-// within reports whether path is dir or below it. It ignores case, as the
-// usual macOS file system does, which errs towards refusing.
-func within(path, dir string) bool {
-	path, dir = strings.ToLower(path), strings.ToLower(dir)
-	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
-}
