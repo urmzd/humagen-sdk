@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/urmzd/humagen-sdk/sandbox/isolate"
 )
@@ -195,5 +196,29 @@ func TestRefusingGoesOnPastWhatItCannotDo(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Two commands at once must not undo each other's refusal.
+func TestCommandsInOneDirectoryTakeTurns(t *testing.T) {
+	f := setup(t)
+	run := func(script string) <-chan struct{} {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			var out bytes.Buffer
+			_, _ = f.inst.Exec(context.Background(), isolate.Command{
+				Argv: []string{"/bin/sh", "-c", "cd \"$D\" && " + script}, Env: map[string]string{"D": f.repo}, HostDirs: []string{f.repo},
+			}, isolate.Stdio{Stdout: &out, Stderr: &out})
+		}()
+		return done
+	}
+	first := run("mkdir evil && echo x > evil/tasks.json && ln -s evil .vscode && sleep 2")
+	time.Sleep(500 * time.Millisecond)
+	second := run("sleep 3")
+	<-first
+	<-second
+	if _, err := os.Lstat(filepath.Join(f.repo, ".vscode")); !os.IsNotExist(err) {
+		t.Fatalf("the refused link came back: %v", err)
 	}
 }

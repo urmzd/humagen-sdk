@@ -259,6 +259,12 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	i.mu.Unlock()
 	defer i.running.Done()
 
+	// Held until what the command left has been looked at.
+	release, err := i.hold(ctx, c.HostDirs)
+	if err != nil {
+		return isolate.ExitStatus{}, err
+	}
+	defer release()
 	argv, env, done, err := i.confine(c)
 	if err != nil {
 		return isolate.ExitStatus{}, err

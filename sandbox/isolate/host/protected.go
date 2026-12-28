@@ -70,7 +70,7 @@ func Protected(dir, rel string) bool {
 		entry = filepath.Join(parent, name)
 	}
 	for _, path := range g.turns {
-		if strings.EqualFold(entry, path) {
+		if sameName(entry, path) {
 			return true
 		}
 	}
