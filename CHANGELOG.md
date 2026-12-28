@@ -1,5 +1,15 @@
 # Changelog
 
+<!-- sr:release 0.91.2 -->
+## 0.91.2 (2026-12-28)
+
+### Bug Fixes
+
+- **sandbox**: keep a docker sandbox alive after a command times out (#317) ([fc7690a](https://github.com/urmzd/humagen-sdk/commit/fc7690ab22281f1f3c0fb62252700091fdfe3088))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.91.1...v0.91.2)
+
+
 <!-- sr:release 0.91.1 -->
 ## 0.91.1 (2026-12-27)
 
