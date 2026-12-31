@@ -1,5 +1,25 @@
 # Changelog
 
+<!-- sr:release 0.92.5 -->
+## 0.92.5 (2026-12-31)
+
+### Bug Fixes
+
+- **agent**: give the test emulator string option samples that decode (#326) ([1e152fc](https://github.com/urmzd/humagen-sdk/commit/1e152fc8ddd7f29e24674be2c75fbc32c7fc7bbd))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.92.4...v0.92.5)
+
+
+<!-- sr:release 0.92.4 -->
+## 0.92.4 (2026-12-31)
+
+### Bug Fixes
+
+- **agent**: derive schemas that encoding/json can decode for every field type (#325) ([437c8a2](https://github.com/urmzd/humagen-sdk/commit/437c8a2f1417ca5e575ab1da94359f43c3b71d0f))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.92.3...v0.92.4)
+
+
 <!-- sr:release 0.92.3 -->
 ## 0.92.3 (2026-12-31)
 
