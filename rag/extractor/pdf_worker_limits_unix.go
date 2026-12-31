@@ -3,10 +3,7 @@
 package extractor
 
 import (
-	"bytes"
 	"fmt"
-	"os"
-	"strconv"
 	"syscall"
 )
 
@@ -16,7 +13,11 @@ import (
 // that size would refuse every later mapping, so the budget starts at what is
 // mapped now.
 func constrainPDFWorker() error {
-	memory := mappedBytes() + pdfWorkerMemoryBytes
+	mapped, err := mappedBytes()
+	if err != nil {
+		return fmt.Errorf("address space: %w", err)
+	}
+	memory := mapped + pdfWorkerMemoryBytes
 	if err := setPDFWorkerLimit(syscall.RLIMIT_AS, memory, memory); err != nil {
 		return fmt.Errorf("address space: %w", err)
 	}
@@ -24,21 +25,6 @@ func constrainPDFWorker() error {
 		return fmt.Errorf("cpu: %w", err)
 	}
 	return nil
-}
-
-// mappedBytes is the size of this process's address space, or 0 where there is
-// no /proc to say so, as on macOS.
-func mappedBytes() uint64 {
-	statm, err := os.ReadFile("/proc/self/statm")
-	if err != nil {
-		return 0
-	}
-	size, _, _ := bytes.Cut(statm, []byte(" "))
-	pages, err := strconv.ParseUint(string(size), 10, 64)
-	if err != nil {
-		return 0
-	}
-	return pages * uint64(os.Getpagesize()) //nolint:gosec // a page size is positive
 }
 
 func setPDFWorkerLimit(resource int, soft, hard uint64) error {
