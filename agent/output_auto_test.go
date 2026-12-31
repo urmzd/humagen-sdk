@@ -67,3 +67,13 @@ func TestResponseSchemaAutoAvoidsForcedTool(t *testing.T) {
 		})
 	}
 }
+
+// Claude's native output returns {} for an object with no properties.
+func TestResponseSchemaAutoSendsAnOpenSchemaAsATool(t *testing.T) {
+	p := must.Get(anthropic.New(anthropic.Config{APIKey: "key", Model: "claude-haiku-5-5"}))
+	open := &types.ParameterSchema{Type: "object", Properties: map[string]types.PropertyDef{"labels": {Type: "object"}}}
+	a := must.Get(New(Config{Provider: p}, WithResponseSchema(open)))
+	if got := a.output(context.Background()).mode; got != OutputTool {
+		t.Fatalf("mode = %q, want %q", got, OutputTool)
+	}
+}

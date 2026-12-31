@@ -103,6 +103,47 @@ func TestStructuredNative(t *testing.T) {
 	}
 }
 
+type Picks struct {
+	Who []string `json:"who"`
+}
+
+// An embedded struct's fields sit beside the parent's in the schema and in
+// the answer, so an answer that follows the schema fills them.
+func TestStructuredEmbeddedOutput(t *testing.T) {
+	type answer struct {
+		Text string `json:"text"`
+		Picks
+	}
+	p := &schemaProvider{schema: [][]types.Delta{agenttest.TextResponse(`{"text": "Ask them", "who": ["Ada", "Alan"]}`)}}
+	a := must.Get(New(Config{Provider: p}))
+	got, _, err := Structured(context.Background(), a, []types.Message{types.UserMsg(types.Text("Who?"))}, OutputSpec[answer]{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Text != "Ask them" || !slices.Equal(got.Who, []string{"Ada", "Alan"}) {
+		t.Fatalf("answer = %+v", got)
+	}
+}
+
+// Native output closes every object, so a model could only answer {} for a
+// map. Auto mode sends such a schema as the final_answer tool.
+func TestStructuredMapOutputUsesTheTool(t *testing.T) {
+	type answer struct {
+		Scores map[string]int `json:"scores"`
+	}
+	p := &schemaProvider{plain: [][]types.Delta{
+		agenttest.ToolCallResponse("c1", FinalAnswerToolName, map[string]any{"scores": map[string]any{"Ada": 3}}),
+	}}
+	a := must.Get(New(Config{Provider: p}))
+	got, res, err := Structured(context.Background(), a, []types.Message{types.UserMsg(types.Text("Scores?"))}, OutputSpec[answer]{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Mode != OutputTool || got.Scores["Ada"] != 3 {
+		t.Fatalf("answer = %+v, mode = %q", got, res.Mode)
+	}
+}
+
 func TestStructuredFinalAnswerTool(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -313,6 +354,7 @@ func TestStructuredOutcomeSwitchStopsAtTop(t *testing.T) {
 func TestStructuredModeSelection(t *testing.T) {
 	lookup := &agenttest.MockTool{Def: types.ToolDef{Name: "lookup"}}
 	taken := &agenttest.MockTool{Def: types.ToolDef{Name: FinalAnswerToolName}}
+	openSchema := &types.ParameterSchema{Type: "object", Properties: map[string]types.PropertyDef{"labels": {Type: "object"}}}
 	tests := []struct {
 		name     string
 		provider types.Provider
@@ -332,6 +374,9 @@ func TestStructuredModeSelection(t *testing.T) {
 		{"explicit native without support", &agenttest.ScriptedProvider{}, nil, OutputNative, nil, "", true},
 		{"explicit tool without tool support", &noSchemaModel{}, nil, OutputTool, nil, "", true},
 		{"tool mode needs an object", &agenttest.ScriptedProvider{}, nil, OutputTool, &types.ParameterSchema{Type: "array"}, "", true},
+		{"open schema uses the tool", &schemaProvider{}, nil, OutputAuto, openSchema, OutputTool, false},
+		{"open schema stays native when the name is taken", &schemaProvider{}, []types.Tool{taken}, OutputAuto, openSchema, OutputNative, false},
+		{"explicit native with an open schema", &schemaProvider{}, nil, OutputNative, openSchema, OutputNative, false},
 		{"unknown mode", &agenttest.ScriptedProvider{}, nil, OutputMode("xml"), nil, "", true},
 	}
 	for _, tt := range tests {

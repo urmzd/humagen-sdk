@@ -19,7 +19,7 @@ import (
 
 const (
 	pdfWorkerEnvironment = "HUMAGEN_INTERNAL_PDF_WORKER"
-	pdfWorkerMemoryBytes = 512 << 20
+	pdfWorkerMemoryBytes = 512 << 20 // beyond what the process maps at its start
 	pdfWorkerHeapBytes   = 256 << 20
 	pdfWorkerCPUSeconds  = 5
 	pdfWorkerOutputBytes = PDFMaxTextBytes + 1<<20

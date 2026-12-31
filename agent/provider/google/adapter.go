@@ -359,7 +359,11 @@ func (a *Adapter) prepare(messages []types.Message, tools []types.ToolDef, schem
 	}
 	if schema != nil {
 		config.ResponseMIMEType = string(types.MediaJSON)
-		config.ResponseSchema = parameterSchemaToGemini(*schema)
+		if schema.Open() {
+			config.ResponseJsonSchema = openSchemaToGemini(*schema)
+		} else {
+			config.ResponseSchema = parameterSchemaToGemini(*schema)
+		}
 	}
 	return contents, config, nil
 }
@@ -661,13 +665,21 @@ func toGeminiTools(defs []types.ToolDef) []*genai.Tool {
 	}
 	funcs := make([]*genai.FunctionDeclaration, len(defs))
 	for i, d := range defs {
-		funcs[i] = &genai.FunctionDeclaration{
-			Name:        d.Name,
-			Description: d.Description,
-			Parameters:  parameterSchemaToGemini(d.Parameters),
+		funcs[i] = &genai.FunctionDeclaration{Name: d.Name, Description: d.Description}
+		if d.Parameters.Open() {
+			funcs[i].ParametersJsonSchema = openSchemaToGemini(d.Parameters)
+		} else {
+			funcs[i].Parameters = parameterSchemaToGemini(d.Parameters)
 		}
 	}
 	return []*genai.Tool{{FunctionDeclarations: funcs}}
+}
+
+// openSchemaToGemini converts a schema that genai.Schema cannot carry to
+// standard JSON Schema: genai.Schema needs a type on every property and
+// properties on every object.
+func openSchemaToGemini(ps types.ParameterSchema) map[string]any {
+	return types.PropertyDef{Type: ps.Type, Properties: ps.Properties, Required: ps.Required}.JSONSchema()
 }
 
 func parameterSchemaToGemini(ps types.ParameterSchema) *genai.Schema {

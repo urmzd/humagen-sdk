@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -226,13 +227,31 @@ func (f execFiles) Write(ctx context.Context, key string, r io.Reader) error {
 	if err := validKey(key); err != nil {
 		return err
 	}
-	if r == nil {
-		r = strings.NewReader("")
+	r, err := contents(r)
+	if err == nil {
+		_, err = f.run(ctx, r, nil, writeScript, key)
 	}
-	if _, err := f.run(ctx, r, nil, writeScript, key); err != nil {
+	if err != nil {
 		return fmt.Errorf("workspace: write %q: %w", key, err)
 	}
 	return nil
+}
+
+// contents is what r holds, or nil when that is nothing. The daemon now and
+// then misses the end of an input that ends before the command is up, which
+// one with nothing in it does: the command then waits for the end until its
+// timeout. Without an input it reads an empty one at once.
+func contents(r io.Reader) (io.Reader, error) {
+	if r == nil {
+		return nil, nil
+	}
+	in := bufio.NewReader(r)
+	if _, err := in.Peek(1); errors.Is(err, io.EOF) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return in, nil
 }
 
 // List implements workspace.Workspace: regular files only, as with
