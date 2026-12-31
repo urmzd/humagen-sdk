@@ -313,6 +313,10 @@ that reply is the final answer. A provider that cannot enforce a schema fails
 the run with `types.ErrInvalidModelConfig`, also behind retry, fallback and
 tracing decorators. The schema is never dropped.
 
+When the model can call tools, a schema with a map or an `any` field goes to
+the `final_answer` tool instead, because native structured output cannot carry
+it (see [Open values](../docs/guides/tool-schemas.md#open-values)).
+
 `agent.Config.ServerTools` (`WithServerTools`) is informational: the loop
 neither sends nor validates it. Enable provider-run tools on the adapter with
 `anthropic.WithServerTools` or `google.WithServerTools`.
@@ -486,7 +490,7 @@ if err != nil {
 text, err := agent.CollectText(a.Invoke(ctx, []types.Message{types.UserMsg(types.Text("go"))}))
 ```
 
-A fake argument is the property's default, then its first enum value, then a fixed sample for its type. `RequiredOnly` leaves optional properties out. The emulator honors the tool choice (`none` answers at once, a named choice calls only that tool), and a call with a response schema gets `FakeValue` JSON for the schema. Set `Caps` or `CatalogModel` on the returned model to test capability checks.
+A fake argument is the property's default, then its first enum value, then a fixed sample for its type. A `time.Time` or `[]byte` field of a derived schema gets a date or base64. `RequiredOnly` leaves optional properties out. The emulator honors the tool choice (`none` answers at once, a named choice calls only that tool), and a call with a response schema gets `FakeValue` JSON for the schema. Set `Caps` or `CatalogModel` on the returned model to test capability checks.
 
 ## Related
 

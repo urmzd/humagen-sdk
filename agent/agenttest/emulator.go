@@ -2,11 +2,13 @@ package agenttest
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/urmzd/humagen-sdk/agent/types"
 )
@@ -172,7 +174,8 @@ func summarizeResults(messages []types.Message) string {
 // required property is set; optional ones are set too when all is true.
 // Values come from, in order: a property's default, its first enum value,
 // and a fixed sample for its type (a string named after the property, 1,
-// 1.5, true, a one-element array, or a nested object).
+// 1.5, true, a one-element array, or a nested object). A string that
+// types.SchemaFrom derived from a time.Time or a []byte gets a date or base64.
 func FakeArguments(schema types.ParameterSchema, all bool) map[string]any {
 	return fakeObject(schema.Properties, schema.Required, all)
 }
@@ -208,6 +211,13 @@ func fakeObject(props map[string]types.PropertyDef, required []string, all bool)
 	return out
 }
 
+// How types.SchemaFrom describes a time.Time and a []byte. A schema has no
+// other mark for them: the type of both is string.
+var (
+	timeDescription  = types.SchemaFrom[struct{ V time.Time }]().Properties["V"].Description
+	bytesDescription = types.SchemaFrom[struct{ V []byte }]().Properties["V"].Description
+)
+
 func fakeProperty(name string, p types.PropertyDef, all bool) any {
 	if p.Default != nil {
 		return p.Default
@@ -230,7 +240,15 @@ func fakeProperty(name string, p types.PropertyDef, all bool) any {
 	case types.SchemaObject:
 		return fakeObject(p.Properties, p.Required, all)
 	}
-	return fmt.Sprintf("sample %s", name)
+	sample := fmt.Sprintf("sample %s", name)
+	// The text of a description tag comes before SchemaFrom's own.
+	switch {
+	case strings.HasSuffix(p.Description, timeDescription):
+		return "2006-01-02T15:04:05Z"
+	case strings.HasSuffix(p.Description, bytesDescription):
+		return base64.StdEncoding.EncodeToString([]byte(sample))
+	}
+	return sample
 }
 
 // enumValue converts an enum entry, which ParameterSchema stores as a

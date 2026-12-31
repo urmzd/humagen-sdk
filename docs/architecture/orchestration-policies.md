@@ -156,7 +156,7 @@ if errors.Is(err, agent.ErrSchemaInvalid) { /* every repair failed */ }
 | `tool` | A `final_answer` tool next to the agent's tools | The agent has tools, or the provider lacks a native schema |
 | `prompt` | A schema instruction in the system prompt for each request | The model has neither |
 
-`OutputAuto` picks `tool` when the agent has tools, then `native`, then `tool`, then `prompt`.
+`OutputAuto` picks `tool` when the agent has tools or the schema has an [open value](../guides/tool-schemas.md#open-values), then `native`, then `tool`, then `prompt`.
 An explicit mode the provider cannot honor fails with `ErrInvalidModelConfig`.
 
 The answer is the final text, or the `final_answer` result. `ExtractJSON` removes `<think>` blocks, code fences, and surrounding prose.

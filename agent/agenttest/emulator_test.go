@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/urmzd/humagen-sdk/agent"
 	"github.com/urmzd/humagen-sdk/agent/agenttest"
@@ -136,6 +137,38 @@ func TestToolCallEmulatorReportsCatalogCapabilities(t *testing.T) {
 	}
 	if clock.CallCount() != 0 {
 		t.Fatal("the tool ran")
+	}
+}
+
+// The type of a date or of bytes is only string. The emulator reads the format
+// from the description, so its arguments decode.
+func TestToolCallEmulatorFillsDatesAndBytes(t *testing.T) {
+	type event struct {
+		Start  time.Time   `json:"start"`
+		End    *time.Time  `json:"end,omitzero" description:"End of the event."`
+		Days   []time.Time `json:"days"`
+		Body   []byte      `json:"body" description:"File content"`
+		Chunks [][]byte    `json:"chunks"`
+		Title  string      `json:"title" description:"Date and time in the title"`
+	}
+	var got []event
+	save := agent.Func("save", "save an event", func(_ agent.RunContext[agent.NoDeps], in event) (string, error) {
+		got = append(got, in)
+		return "saved", nil
+	})
+	em := agenttest.NewToolCallEmulator(agenttest.EmulatorConfig{})
+	a := must.Get(agent.New(agent.Config{Provider: em, Tools: types.NewToolRegistry(save)}))
+	text, err := agent.CollectText(a.Invoke(context.Background(), []types.Message{types.UserMsg(types.Text("go"))}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("the tool ran %d times, want 1; answer %q", len(got), text)
+	}
+	at := time.Date(2006, 1, 2, 15, 4, 5, 0, time.UTC)
+	want := event{Start: at, End: &at, Days: []time.Time{at}, Body: []byte("sample body"), Chunks: [][]byte{[]byte("sample chunks")}, Title: "sample title"}
+	if !reflect.DeepEqual(got[0], want) {
+		t.Errorf("decoded input = %+v, want %+v", got[0], want)
 	}
 }
 
