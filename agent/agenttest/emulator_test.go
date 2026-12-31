@@ -172,6 +172,39 @@ func TestToolCallEmulatorFillsDatesAndBytes(t *testing.T) {
 	}
 }
 
+// The ",string" option of a json tag puts the JSON of the value in a string.
+func TestToolCallEmulatorFillsTheStringOption(t *testing.T) {
+	type order struct {
+		ID      int64       `json:"id,string" description:"Order number."`
+		Units   *uint8      `json:"units,omitempty,string"`
+		Price   float64     `json:"price,string"`
+		Paid    bool        `json:"paid,string"`
+		Note    string      `json:"note,string"`
+		Number  json.Number `json:"number,string"`
+		Size    int         `json:"size,string" enum:"3,5"`
+		Comment string      `json:"comment" description:"A string that holds one JSON word"`
+	}
+	var got []order
+	save := agent.Func("save", "save an order", func(_ agent.RunContext[agent.NoDeps], in order) (string, error) {
+		got = append(got, in)
+		return "saved", nil
+	})
+	em := agenttest.NewToolCallEmulator(agenttest.EmulatorConfig{})
+	a := must.Get(agent.New(agent.Config{Provider: em, Tools: types.NewToolRegistry(save)}))
+	text, err := agent.CollectText(a.Invoke(context.Background(), []types.Message{types.UserMsg(types.Text("go"))}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("the tool ran %d times, want 1; answer %q", len(got), text)
+	}
+	units := uint8(1)
+	want := order{ID: 1, Units: &units, Price: 1.5, Paid: true, Note: "sample note", Number: "1.5", Size: 3, Comment: "sample comment"}
+	if !reflect.DeepEqual(got[0], want) {
+		t.Errorf("decoded input = %+v, want %+v", got[0], want)
+	}
+}
+
 func TestFakeArgumentsAreSchemaValidAndDeterministic(t *testing.T) {
 	schemas := []types.ParameterSchema{
 		types.SchemaFrom[searchInput](),
