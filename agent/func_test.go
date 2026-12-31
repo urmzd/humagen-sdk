@@ -273,3 +273,36 @@ func TestFuncVersionRecorded(t *testing.T) {
 		t.Fatalf("drift = %v", drift)
 	}
 }
+
+type paging struct {
+	Limit int `json:"limit" description:"Most results to return"`
+}
+
+func TestFuncEmbeddedInput(t *testing.T) {
+	type searchIn struct {
+		Query string `json:"query"`
+		paging
+	}
+	var got searchIn
+	tool := Func("search", "Search", func(_ RunContext[NoDeps], in searchIn) (string, error) {
+		got = in
+		return "ok", nil
+	})
+	params := tool.Definition().Parameters
+	if !slices.Equal(params.Required, []string{"query", "limit"}) {
+		t.Fatalf("required = %v", params.Required)
+	}
+	if p := params.Properties["limit"]; p.Type != types.SchemaInteger || p.Description != "Most results to return" {
+		t.Fatalf("limit = %+v", p)
+	}
+	args := map[string]any{"query": "go", "limit": 5}
+	if err := types.ValidateToolArgs(params, args); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tool.Execute(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	if got.Query != "go" || got.Limit != 5 {
+		t.Fatalf("decoded input = %+v", got)
+	}
+}

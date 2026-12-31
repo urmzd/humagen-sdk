@@ -2,6 +2,7 @@ package types
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -16,6 +17,13 @@ import (
 //     bool→"boolean", slice→"array", struct→"object"
 //   - Pointer types permit null; omitempty still controls field presence
 //   - Nested structs and slice element types are recursed into
+//   - Embedded structs follow encoding/json, so a value that fits the schema
+//     decodes into T: their fields, and those of embedded pointers to structs,
+//     are promoted to the parent, unless a json name keeps the struct nested.
+//     When names collide the shallowest field wins, then the one with a json
+//     name; if that leaves a tie, the name is dropped
+//   - An embedded pointer to an unexported struct is skipped, because
+//     encoding/json cannot allocate it
 func SchemaFrom[T any]() ParameterSchema {
 	var zero T
 	t := reflect.TypeOf(zero)
@@ -39,40 +47,127 @@ func structToProperties(t reflect.Type) (map[string]PropertyDef, []string) {
 	props := make(map[string]PropertyDef)
 	var required []string
 
-	for i := range t.NumField() {
-		f := t.Field(i)
-		if !f.IsExported() {
-			continue
+	for _, f := range jsonFields(t) {
+		if !f.omitempty {
+			required = append(required, f.name)
 		}
 
-		jsonTag := f.Tag.Get("json")
-		if jsonTag == "-" {
-			continue
-		}
+		pd := typeToPropertyDef(f.field.Type)
 
-		name, opts := parseTag(jsonTag)
-		if name == "" {
-			name = f.Name
-		}
-
-		omitempty := strings.Contains(opts, "omitempty")
-		if !omitempty {
-			required = append(required, name)
-		}
-
-		pd := typeToPropertyDef(f.Type)
-
-		if desc := f.Tag.Get("description"); desc != "" {
+		if desc := f.field.Tag.Get("description"); desc != "" {
 			pd.Description = desc
 		}
-		if enum := f.Tag.Get("enum"); enum != "" {
+		if enum := f.field.Tag.Get("enum"); enum != "" {
 			pd.Enum = strings.Split(enum, ",")
 		}
 
-		props[name] = pd
+		props[f.name] = pd
 	}
 
 	return props, required
+}
+
+// jsonField is a field encoding/json reads from an object into a struct.
+type jsonField struct {
+	field     reflect.StructField
+	index     []int // path from the root struct, through embedded structs
+	name      string
+	tagged    bool // name comes from the json tag
+	omitempty bool
+	// unreachable means the path crosses an embedded pointer to an unexported
+	// struct. encoding/json cannot set such a pointer, but the field still
+	// takes part in name collisions.
+	unreachable bool
+	// tied means another field has the same name, depth and tagged value.
+	tied bool
+}
+
+// jsonFields lists the fields encoding/json decodes into t, in declaration
+// order, with the fields of embedded structs promoted by its rules.
+func jsonFields(t reflect.Type) []jsonField {
+	type embedded struct {
+		typ         reflect.Type
+		index       []int
+		unreachable bool
+		// repeated marks a type already queued. Its fields still collide with
+		// the first occurrence's, but its own embedded structs are not
+		// followed again, which also ends a cycle.
+		repeated bool
+	}
+	queue := []embedded{{typ: t}}
+	seen := map[reflect.Type]bool{t: true}
+	dominant := make(map[string]jsonField)
+
+	// The search is breadth first, so a name is always found at its
+	// shallowest depth first.
+	for len(queue) > 0 {
+		parent := queue[0]
+		queue = queue[1:]
+		for i := range parent.typ.NumField() {
+			sf := parent.typ.Field(i)
+			structType, isPointer := embeddedStruct(sf)
+			tag := sf.Tag.Get("json")
+			if tag == "-" || (!sf.IsExported() && structType == nil) {
+				continue
+			}
+			name, opts := parseTag(tag)
+			index := append(slices.Clone(parent.index), i)
+			unreachable := parent.unreachable || (isPointer && !sf.IsExported())
+
+			if structType != nil && name == "" {
+				if !parent.repeated {
+					queue = append(queue, embedded{structType, index, unreachable, seen[structType]})
+					seen[structType] = true
+				}
+				continue
+			}
+
+			f := jsonField{
+				field:       sf,
+				index:       index,
+				name:        name,
+				tagged:      name != "",
+				omitempty:   strings.Contains(opts, "omitempty"),
+				unreachable: unreachable,
+			}
+			if name == "" {
+				f.name = sf.Name
+			}
+			current, found := dominant[f.name]
+			switch {
+			case !found, len(f.index) == len(current.index) && f.tagged && !current.tagged:
+				dominant[f.name] = f
+			case len(f.index) == len(current.index) && f.tagged == current.tagged:
+				current.tied = true
+				dominant[f.name] = current
+			}
+		}
+	}
+
+	fields := make([]jsonField, 0, len(dominant))
+	for _, f := range dominant {
+		if !f.tied && !f.unreachable {
+			fields = append(fields, f)
+		}
+	}
+	slices.SortFunc(fields, func(a, b jsonField) int { return slices.Compare(a.index, b.index) })
+	return fields
+}
+
+// embeddedStruct returns the struct type f embeds, directly or by pointer, or
+// nil when f is not an embedded struct.
+func embeddedStruct(f reflect.StructField) (t reflect.Type, isPointer bool) {
+	if !f.Anonymous {
+		return nil, false
+	}
+	t = f.Type
+	if t.Kind() == reflect.Pointer {
+		t, isPointer = t.Elem(), true
+	}
+	if t.Kind() != reflect.Struct {
+		return nil, false
+	}
+	return t, isPointer
 }
 
 func typeToPropertyDef(t reflect.Type) PropertyDef {

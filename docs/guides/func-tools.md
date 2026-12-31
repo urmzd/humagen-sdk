@@ -31,7 +31,7 @@ if err != nil {
 
 | Behavior | Rule |
 |---|---|
-| Schema | Derived from `In` with `types.SchemaFrom`. `json`, `description` and `enum` tags apply. A field without `omitempty` is required. `In` must be a struct. |
+| Schema | Derived from `In` with `types.SchemaFrom`. `json`, `description` and `enum` tags apply. A field without `omitempty` is required. The fields of an embedded struct are promoted, as in `encoding/json` (see [Embedded structs](tool-schemas.md#embedded-structs)). `In` must be a struct. |
 | Arguments | Decoded strictly into `In`. An unknown property or a value of the wrong type is a tool error that wraps `types.ErrInvalidToolArguments`, so the model can correct the call. |
 | Result | A `string` is returned as is. Any other `Out` is encoded as JSON. |
 | Dependencies | `RunContext.Deps` comes from `agent.ContextWithDeps` on the run's context, else from `agent.WithDeps`. A missing or mistyped value is a tool error. Use `agent.NoDeps` for a function that needs none. |
