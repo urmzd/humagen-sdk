@@ -5,7 +5,7 @@ go 1.26.12
 require (
 	cloud.google.com/go/auth v0.24.8
 	github.com/anthropics/anthropic-sdk-go v1.84.0
-	github.com/bmatcuk/doublestar/v4 v4.10.7
+	github.com/bmatcuk/doublestar/v4 v4.10.9
 	github.com/coder/websocket v1.8.17
 	github.com/dslipak/pdf v0.0.2
 	github.com/google/jsonschema-go v0.4.4
