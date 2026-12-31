@@ -80,7 +80,8 @@ What changes for callers of `types.SchemaFrom`, `agent.Func`, `agent.AIFunc` and
 
 | Change | Effect |
 | --- | --- |
-| Fields of these types have a new schema: `time.Time`, `[]byte`, maps, `any`, `json.RawMessage`, `json.Number`, `uintptr`, types with their own `UnmarshalJSON` or `UnmarshalText`, and fields with `json:",string"` ([Field types](tool-schemas.md#field-types)) | Before, the schema of most of them asked for a value that `json.Unmarshal` refuses. The tool version (`types.DefinitionHash`) of a tool with such a field changes. All other schemas and versions stay the same. |
+| Fields of these types have a new schema: `time.Time`, `[]byte`, maps, `any`, `json.RawMessage`, `json.Number`, `uintptr`, types with their own `UnmarshalJSON` or `UnmarshalText`, and fields with `json:",string"` ([Field types](tool-schemas.md#field-types)) | Before, the schema of most of them asked for a value that `json.Unmarshal` refuses. The tool version (`types.DefinitionHash`) of a tool with such a field changes. |
+| A field with `omitzero` is optional, as one with `omitempty` is | Before, it was required, although a zero value of it is never encoded. The version of a tool with such a field changes. Schemas and versions that no row here names stay the same. |
 | A field type with its own `UnmarshalJSON` has no `type` and no properties in the schema | Before, the schema listed the type's fields. If the type reads those fields, describe them in the `description` tag or set the schema by hand. |
 | Channels, functions, complex numbers and interfaces with methods are left out | Before, they were required strings that never decoded. |
 | A struct that contains itself has a schema | Before, `SchemaFrom` overflowed the stack. |

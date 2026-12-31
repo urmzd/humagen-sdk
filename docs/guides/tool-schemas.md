@@ -65,7 +65,7 @@ It is not a substitute for `JSONSchema()` at a standard JSON Schema boundary.
 ## Struct-derived schemas
 
 `SchemaFrom` marks pointer fields as nullable.
-The `omitempty` tag still determines whether the field is required.
+A field is required unless its tag has `omitempty` or `omitzero`.
 Pointer elements inside arrays and nested objects also retain nullability.
 
 ```go
@@ -102,7 +102,7 @@ type NamedSearch struct {
 
 | Embedded field | Schema |
 |---|---|
-| Struct, or pointer to a struct | Its fields are promoted. Each field's own `omitempty` tag decides whether it is required. |
+| Struct, or pointer to a struct | Its fields are promoted. Each field's own `omitempty` or `omitzero` tag decides whether it is required. |
 | Struct with a `json` name | One nested object with that name. |
 | Unexported struct | Its exported fields are promoted. |
 | Pointer to an unexported struct | Skipped, because `encoding/json` cannot allocate it. |
@@ -135,7 +135,7 @@ It follows the text of the field's own `description` tag:
 
 ```go
 type Report struct {
-    Start  time.Time      `json:"start" description:"Start of the window"`
+    Start  time.Time      `json:"start,omitzero" description:"Start of the window"` // Optional.
     Scores map[string]int `json:"scores"`
 }
 ```

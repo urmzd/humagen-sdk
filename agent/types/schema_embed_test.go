@@ -427,6 +427,14 @@ func TestSchemaFromFieldTypes(t *testing.T) {
 		Text    string  `json:"text,string"`
 		Ignored []int   `json:"ignored,string"` //nolint:staticcheck // encoding/json ignores the option here
 	}
+	type optional struct {
+		At      time.Time  `json:"at,omitzero"`
+		Pointer *time.Time `json:"pointer,omitzero"`
+		Both    string     `json:"both,omitempty,omitzero"`
+		Quoted  int        `json:"quoted,omitzero,string"`
+		NoName  EmbedPicks `json:",omitzero"`
+		Always  string     `json:"always"`
+	}
 	type undecodable struct {
 		Text  string                   `json:"text"`
 		Error error                    `json:"error,omitempty"`
@@ -454,6 +462,7 @@ func TestSchemaFromFieldTypes(t *testing.T) {
 		{"own UnmarshalText", checkEmbedSchema[text](map[string]bool{"value": true, "pointer": true, "many": true})},
 		{"number types", checkEmbedSchema[numbers](map[string]bool{"number": true, "address": true})},
 		{"string option", checkEmbedSchema[quoted](map[string]bool{"int": true, "pointer": false, "float": true, "bool": true, "text": true, "ignored": true})},
+		{"omitzero option", checkEmbedSchema[optional](map[string]bool{"at": false, "pointer": false, "both": false, "quoted": false, "NoName": false, "always": true})},
 		{"nothing but null", checkEmbedSchema[undecodable](map[string]bool{"text": true})},
 		{"recursive root", checkEmbedSchema[FieldNode](map[string]bool{"name": false, "next": false, "children": false, "by_name": false})},
 		{"recursive through another struct", checkEmbedSchema[FieldLeft](map[string]bool{"right": false})},

@@ -14,7 +14,8 @@ import (
 //
 // Field mapping rules:
 //   - json tag → field name (json:"-" skips the field)
-//   - json:"name,omitempty" → field is optional (not in required); no omitempty → required
+//   - json:"name,omitempty" or json:"name,omitzero" → field is optional (not in
+//     required); neither → required
 //   - description tag → PropertyDef.Description
 //   - enum tag → PropertyDef.Enum (comma-separated values)
 //   - Type mapping: string→"string", int*/uint*→"integer", float*→"number",
@@ -32,7 +33,7 @@ import (
 //     a complex number, an interface with methods) is skipped
 //   - PropertyDef has no keyword for a date format, base64 or the values of a
 //     map. PropertyDef.Description says it, after the text of the tag
-//   - Pointer types permit null; omitempty still controls field presence
+//   - Pointer types permit null; omitempty and omitzero control field presence
 //   - Nested structs and slice element types are recursed into
 //   - Embedded structs follow encoding/json, so a value that fits the schema
 //     decodes into T: their fields, and those of embedded pointers to structs,
@@ -70,7 +71,7 @@ func structToProperties(t reflect.Type, path []reflect.Type) (map[string]Propert
 		if f.quoted {
 			pd = PropertyDef{Type: SchemaString, Nullable: pd.Nullable, Description: quotedDescription + cmp.Or(pd.Type, "value")}
 		}
-		if !f.omitempty {
+		if !f.optional {
 			required = append(required, f.name)
 		}
 
@@ -92,12 +93,12 @@ func structToProperties(t reflect.Type, path []reflect.Type) (map[string]Propert
 
 // jsonField is a field encoding/json reads from an object into a struct.
 type jsonField struct {
-	field     reflect.StructField
-	index     []int // path from the root struct, through embedded structs
-	name      string
-	tagged    bool // name comes from the json tag
-	omitempty bool
-	quoted    bool // the ",string" option applies: the value is JSON in a string
+	field    reflect.StructField
+	index    []int // path from the root struct, through embedded structs
+	name     string
+	tagged   bool // name comes from the json tag
+	optional bool // omitempty or omitzero is set
+	quoted   bool // the ",string" option applies: the value is JSON in a string
 	// unreachable means the path crosses an embedded pointer to an unexported
 	// struct. encoding/json cannot set such a pointer, but the field still
 	// takes part in name collisions.
@@ -151,7 +152,7 @@ func jsonFields(t reflect.Type) []jsonField {
 				index:       index,
 				name:        name,
 				tagged:      name != "",
-				omitempty:   strings.Contains(opts, "omitempty"),
+				optional:    strings.Contains(opts, "omitempty") || strings.Contains(opts, "omitzero"),
 				quoted:      slices.Contains(strings.Split(opts, ","), "string") && quotable(sf.Type),
 				unreachable: unreachable,
 			}
