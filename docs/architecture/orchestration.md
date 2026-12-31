@@ -298,7 +298,7 @@ its own tenant.
 write-once event record (`event:orchestration.stop#0`) in the durable ledger the
 run already lives in: per run, scoped by the run's tenant, read in one round
 trip when an attempt starts, and on Postgres the same tables as every other
-record (`orchestration/durable`), so there is no new schema. It records only for a run
+record (`durable/adapters/postgres`), so there is no new schema. It records only for a run
 that exists in that ledger, is the caller's tenant's and has not ended, so the
 ledger holds at most one stop record per run, and it lives exactly as long as
 the run's other records. A request for anything else writes nothing and

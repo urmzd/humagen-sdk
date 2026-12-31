@@ -615,6 +615,34 @@ func TestExecReportsADeadInstance(t *testing.T) {
 	}
 }
 
+// The restart that ends a stopped command signals the container once. After
+// a second signal that finds it gone, the daemon can mark the restarted
+// container exited 10 s later, and the instance dies.
+func TestARestartSignalsTheContainerOnce(t *testing.T) {
+	d, opts := dockerDriver(t, Config{})
+	inst, err := d.Start(t.Context(), isolate.Spec{Image: opts.Image})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = inst.Close(context.Background()) })
+	if _, err := inst.Exec(t.Context(), isolate.Command{Argv: []string{"sleep", "60"}, Timeout: 200 * time.Millisecond}, isolate.Stdio{}); !errors.Is(err, isolate.ErrTimeout) {
+		t.Fatalf("err = %v, want ErrTimeout", err)
+	}
+	// The daemon's clock: with a VM it is not this machine's.
+	now, err := d.cli(t.Context(), nil, "info", "--format", "{{.SystemTime}}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signals, err := d.cli(t.Context(), nil, "events", "--since", "0", "--until", strings.TrimSpace(string(now)),
+		"--filter", "container="+inst.(*instance).workload, "--filter", "event=kill", "--format", "{{.Actor.Attributes.signal}}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(string(signals)); len(got) != 1 || got[0] != "9" {
+		t.Errorf("signals sent to the container: %q, want one 9", got)
+	}
+}
+
 // The workload can end its own instance: the first process runs as the
 // workload's user, and ending it ends the compartment. Exec reports that as
 // a dead instance, which is why ErrInstanceDied is not a host fault.

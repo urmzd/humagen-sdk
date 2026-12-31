@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/urmzd/humagen-sdk/agent/agenttest"
 	"github.com/urmzd/humagen-sdk/agent/registry"
@@ -271,5 +273,64 @@ func TestFuncVersionRecorded(t *testing.T) {
 	}
 	if drift := topeval.ConfigDrift(prov, other); len(drift) != 1 || !strings.Contains(drift[0], "tool weather") {
 		t.Fatalf("drift = %v", drift)
+	}
+}
+
+type paging struct {
+	Limit int `json:"limit" description:"Most results to return"`
+}
+
+func TestFuncEmbeddedInput(t *testing.T) {
+	type searchIn struct {
+		Query string `json:"query"`
+		paging
+	}
+	var got searchIn
+	tool := Func("search", "Search", func(_ RunContext[NoDeps], in searchIn) (string, error) {
+		got = in
+		return "ok", nil
+	})
+	params := tool.Definition().Parameters
+	if !slices.Equal(params.Required, []string{"query", "limit"}) {
+		t.Fatalf("required = %v", params.Required)
+	}
+	if p := params.Properties["limit"]; p.Type != types.SchemaInteger || p.Description != "Most results to return" {
+		t.Fatalf("limit = %+v", p)
+	}
+	args := map[string]any{"query": "go", "limit": 5}
+	if err := types.ValidateToolArgs(params, args); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tool.Execute(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	if got.Query != "go" || got.Limit != 5 {
+		t.Fatalf("decoded input = %+v", got)
+	}
+}
+
+// A call that follows the schema decodes, whatever the types of the fields.
+func TestFuncDecodesFieldTypesWithOwnJSON(t *testing.T) {
+	type event struct {
+		Start  time.Time         `json:"start"`
+		Labels map[string]string `json:"labels"`
+		Body   []byte            `json:"body"`
+		Extra  any               `json:"extra"`
+	}
+	var got event
+	tool := Func("save", "Save an event", func(_ RunContext[NoDeps], in event) (string, error) {
+		got = in
+		return "ok", nil
+	})
+	args := map[string]any{"start": "2026-01-02T03:04:05Z", "labels": map[string]any{"team": "sdk"}, "body": "aGk=", "extra": []any{true}}
+	if err := types.ValidateToolArgs(tool.Definition().Parameters, args); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tool.Execute(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	want := event{Start: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Labels: map[string]string{"team": "sdk"}, Body: []byte("hi"), Extra: []any{true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("decoded input = %+v, want %+v", got, want)
 	}
 }

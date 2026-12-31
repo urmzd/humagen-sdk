@@ -74,6 +74,21 @@ Update all dependencies that exchange SDK types with your code. The Go compiler
 treats types from the two import paths as separate types. Projects that still
 use the old path can pin an SDK release from before the rename.
 
+## Derived schemas describe what encoding/json decodes
+
+What changes for callers of `types.SchemaFrom`, `agent.Func`, `agent.AIFunc` and `agent.Structured`:
+
+| Change | Effect |
+| --- | --- |
+| Fields of these types have a new schema: `time.Time`, `[]byte`, maps, `any`, `json.RawMessage`, `json.Number`, `uintptr`, types with their own `UnmarshalJSON` or `UnmarshalText`, and fields with `json:",string"` ([Field types](tool-schemas.md#field-types)) | Before, the schema of most of them asked for a value that `json.Unmarshal` refuses. The tool version (`types.DefinitionHash`) of a tool with such a field changes. |
+| A field with `omitzero` is optional, as one with `omitempty` is | Before, it was required, although a zero value of it is never encoded. The version of a tool with such a field changes. Schemas and versions that no row here names stay the same. |
+| A field type with its own `UnmarshalJSON` has no `type` and no properties in the schema | Before, the schema listed the type's fields. If the type reads those fields, describe them in the `description` tag or set the schema by hand. |
+| Channels, functions, complex numbers and interfaces with methods are left out | Before, they were required strings that never decoded. |
+| A struct that contains itself has a schema | Before, `SchemaFrom` overflowed the stack. |
+| `OutputAuto` picks the `final_answer` tool for a schema with an [open value](tool-schemas.md#open-values) | Before, native output closed an object with no properties, so the model could return only `{}`. Set `WithOutputMode(OutputNative)` to keep native output. |
+| The OpenAI adapter leaves an object with no properties open in a response schema and sends the schema non-strict. The Google adapter sends a schema with an open value as `parametersJsonSchema` or `responseJsonSchema` | None for schemas without an open value. |
+| `PropertyDef` with an empty `Type` encodes without a `type` key | Before, it encoded `"type":""`, which is not valid JSON Schema. |
+
 ## The Postgres bus positions events after they commit
 
 `bus.Postgres` no longer holds a tenant's advisory lock for a whole publish. A publish writes its event with no position, and a short transaction gives committed events their positions afterwards (see `orchestration/bus/postgres.go`). What changes for existing callers and deployments:

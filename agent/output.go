@@ -22,7 +22,9 @@ const (
 	// rejects the forced tool its schema path needs). For Structured it
 	// picks OutputTool when the agent
 	// has tools, OutputNative when the provider can constrain output, then
-	// OutputTool, and OutputPrompt last.
+	// OutputTool, and OutputPrompt last. A schema with an open value
+	// (types.ParameterSchema.Open) goes to OutputTool where a tool can
+	// carry it, because native output can return {} for such a value.
 	OutputAuto OutputMode = ""
 	// OutputNative sends the schema through the provider's structured output
 	// support. With tools present it applies to a final tool-free turn.
@@ -162,7 +164,7 @@ func (a *Agent) resolveOutputMode(mode OutputMode, schema *types.ParameterSchema
 		return mode, a.checkOutput(provider, runOutput{schema: schema, mode: mode})
 	}
 	toolErr := a.checkToolOutput(provider, schema)
-	if toolErr == nil && (len(a.tools.Definitions()) > 0 || a.handoffs != nil) {
+	if toolErr == nil && (len(a.tools.Definitions()) > 0 || a.handoffs != nil || schema.Open()) {
 		return OutputTool, nil
 	}
 	if nativeOutputUsable(provider) {
@@ -179,8 +181,9 @@ func (a *Agent) resolveOutputMode(mode OutputMode, schema *types.ParameterSchema
 // the provider reports tool calling and the schema fits a tool. The tool
 // mode never forces a call, so it works where a forced tool choice is
 // rejected. Anything else stays native, which fails before the first call.
+// An open schema counts as one the provider cannot constrain.
 func (a *Agent) autoResponseMode(provider types.Provider, schema *types.ParameterSchema) OutputMode {
-	if nativeOutputUsable(provider) {
+	if nativeOutputUsable(provider) && !schema.Open() {
 		return OutputNative
 	}
 	mc, ok := types.ProviderCapabilities(provider)

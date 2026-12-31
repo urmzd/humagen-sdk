@@ -11,10 +11,15 @@ const jsonNull = "null"
 // JSONSchema returns the property's JSON Schema representation. Nullable adds
 // null to both the type and any enum without changing field presence rules.
 // Type remains a string in PropertyDef so existing Go definitions keep working.
+// An empty Type, which accepts any value, has no type keyword.
 func (p PropertyDef) JSONSchema() map[string]any {
-	schema := map[string]any{"type": p.Type}
-	if p.Nullable && p.Type != SchemaNull {
+	schema := map[string]any{}
+	switch {
+	case p.Type == "":
+	case p.Nullable && p.Type != SchemaNull:
 		schema["type"] = []string{p.Type, SchemaNull}
+	default:
+		schema["type"] = p.Type
 	}
 	if p.Description != "" {
 		schema["description"] = p.Description
@@ -47,6 +52,26 @@ func (p PropertyDef) JSONSchema() map[string]any {
 		schema["required"] = append([]string(nil), p.Required...)
 	}
 	return schema
+}
+
+// Open reports whether a property, at any depth, accepts values that the
+// schema does not describe: one with no type, or an object with no properties,
+// which is how SchemaFrom describes a map. A strict structured output mode
+// cannot constrain such a value, and closing the object would allow only {}.
+func (s ParameterSchema) Open() bool {
+	for _, p := range s.Properties {
+		if p.open() {
+			return true
+		}
+	}
+	return false
+}
+
+func (p PropertyDef) open() bool {
+	if p.Type == "" || (p.Type == SchemaObject && len(p.Properties) == 0) {
+		return true
+	}
+	return (p.Items != nil && p.Items.open()) || ParameterSchema{Properties: p.Properties}.Open()
 }
 
 // UnmarshalJSON accepts standard JSON Schema as well as the PropertyDef

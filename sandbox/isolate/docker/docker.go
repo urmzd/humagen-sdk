@@ -129,6 +129,9 @@ const (
 	socketBytes = 1 << 20
 	// cleanupTimeout bounds the restart after a timed-out command.
 	cleanupTimeout = 30 * time.Second
+	// killWait is how many seconds a restart waits for a killed
+	// compartment to end before it is killed again.
+	killWait = "10"
 	// createGrace bounds how long one command that creates a volume or a
 	// container goes on after its caller has given up (see creating).
 	createGrace = 5 * time.Minute
@@ -838,6 +841,11 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	defer i.running.Done()
 
 	args := []string{"exec", flagWorkdir, dir}
+	// Only an input that says it is empty is left out: reading ahead in any
+	// other could wait for a program that expects the command to speak first.
+	if l, ok := stdio.Stdin.(interface{ Len() int }); ok && l.Len() == 0 {
+		stdio.Stdin = nil // see contents
+	}
 	if stdio.Stdin != nil {
 		args = append(args, "--interactive")
 	}
@@ -882,7 +890,10 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		defer rcancel()
 		defer i.restart(name)()
-		if _, err := i.d.cli(rctx, nil, "restart", "--time", "0", name); err != nil && !i.isClosed() {
+		// One SIGKILL and a wait, not "--time 0": that sends a second signal
+		// at once, and when the daemon finds nothing left to signal, it marks
+		// the container exited 10 s later, though it runs again by then.
+		if _, err := i.d.cli(rctx, nil, "restart", "--signal", "KILL", "--time", killWait, name); err != nil && !i.isClosed() {
 			return isolate.ExitStatus{}, fmt.Errorf("isolate: docker: ending a stopped command: %w", err)
 		}
 		// A restarted gVisor sandbox is a new kernel, without the limit.

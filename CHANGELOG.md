@@ -1,5 +1,97 @@
 # Changelog
 
+<!-- sr:release 0.92.5 -->
+## 0.92.5 (2026-12-31)
+
+### Bug Fixes
+
+- **agent**: give the test emulator string option samples that decode (#326) ([1e152fc](https://github.com/urmzd/humagen-sdk/commit/1e152fc8ddd7f29e24674be2c75fbc32c7fc7bbd))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.92.4...v0.92.5)
+
+
+<!-- sr:release 0.92.4 -->
+## 0.92.4 (2026-12-31)
+
+### Bug Fixes
+
+- **agent**: derive schemas that encoding/json can decode for every field type (#325) ([437c8a2](https://github.com/urmzd/humagen-sdk/commit/437c8a2f1417ca5e575ab1da94359f43c3b71d0f))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.92.3...v0.92.4)
+
+
+<!-- sr:release 0.92.3 -->
+## 0.92.3 (2026-12-31)
+
+### Bug Fixes
+
+- **rag**: read PDFs on macOS under a real memory limit (#324) ([36bc3b6](https://github.com/urmzd/humagen-sdk/commit/36bc3b68e1896b885aab339721f71d40d899356a))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.92.2...v0.92.3)
+
+
+<!-- sr:release 0.92.2 -->
+## 0.92.2 (2026-12-31)
+
+### Bug Fixes
+
+- **agent**: promote embedded struct fields in derived schemas (#323) ([9cfaf05](https://github.com/urmzd/humagen-sdk/commit/9cfaf056f04136c31f27f5f8c882b86ecc5e956a))
+
+### Misc
+
+- **deps**: bump github.com/bmatcuk/doublestar/v4 from 4.10.7 to 4.10.9 (#321) ([6bcc344](https://github.com/urmzd/humagen-sdk/commit/6bcc34433ac1f518e0496d8b2558217b5fe71570))
+- **deps**: bump github.com/jackc/pgx/v5 from 5.13.0 to 5.14.1 (#322) ([964e55e](https://github.com/urmzd/humagen-sdk/commit/964e55e88139ec030ffe8991fd7fa77aa9179a02))
+- **deps**: bump google.golang.org/genai from 1.84.0 to 1.85.0 (#315) ([e5fccaa](https://github.com/urmzd/humagen-sdk/commit/e5fccaa84d4995536a01fc7b0b28835acd1f575d))
+- **deps**: bump github.com/coder/websocket from 1.8.16 to 1.8.17 (#314) ([5260f70](https://github.com/urmzd/humagen-sdk/commit/5260f70a281d6765581b9a8ecfdfab1e02fbb168))
+- correct the sandbox README and restore missing changelog entries (#320) ([b7be581](https://github.com/urmzd/humagen-sdk/commit/b7be58151b96640c726a40630bd8231e447b5379))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.92.1...v0.92.2)
+
+
+<!-- sr:release 0.92.1 -->
+## 0.92.1 (2026-12-28)
+
+### Bug Fixes
+
+- **sandbox**: write an empty file without waiting for the end of its input (#319) ([0f3a12f](https://github.com/urmzd/humagen-sdk/commit/0f3a12f44fefd70ee6ec87cc6aff9ea813bfb7d6))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.92.0...v0.92.1)
+
+
+<!-- sr:release 0.92.0 -->
+## 0.92.0 (2026-12-28)
+
+### Features
+
+- **github**: say what started a workflow run (#318) ([7fa6430](https://github.com/urmzd/humagen-sdk/commit/7fa64304e06493e4caf81cdffdfbed65d2f59f30))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.91.2...v0.92.0)
+
+
+<!-- sr:release 0.91.2 -->
+## 0.91.2 (2026-12-28)
+
+### Bug Fixes
+
+- **sandbox**: keep a docker sandbox alive after a command times out (#317) ([fc7690a](https://github.com/urmzd/humagen-sdk/commit/fc7690ab22281f1f3c0fb62252700091fdfe3088))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.91.1...v0.91.2)
+
+
+<!-- sr:release 0.91.1 -->
+## 0.91.1 (2026-12-27)
+
+### Bug Fixes
+
+- **rag**: give the PDF worker the memory its limit names (#316) ([2294fd6](https://github.com/urmzd/humagen-sdk/commit/2294fd6e6d69ffcb4fd03b5b4e4646fe28cd97bc))
+
+### Misc
+
+- **agent**: read the spawned result from the last request (#312) ([98fd095](https://github.com/urmzd/humagen-sdk/commit/98fd09507b8e44c194cbf2fe91a1932fa53d2ccd))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.91.0...v0.91.1)
+
+
 <!-- sr:release 0.91.0 -->
 ## 0.91.0 (2026-12-27)
 
@@ -56,6 +148,16 @@
 - publish the SDK guide under docs.withhumagen.com/sdk (#305) ([2dd25e8](https://github.com/urmzd/humagen-sdk/commit/2dd25e893ac8feb49176b1cf5c4a46e247e8a24b))
 
 [Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.88.1...v0.89.0)
+
+
+<!-- sr:release 0.88.1 -->
+## 0.88.1 (2026-12-22)
+
+### Bug Fixes
+
+- **bus**: keep an event a group read as the caller's context ends (#303) ([c7b1f9f](https://github.com/urmzd/humagen-sdk/commit/c7b1f9ff4899a640415cda9483c87cb6c3b88087))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.88.0...v0.88.1)
 
 
 <!-- sr:release 0.88.0 -->
@@ -289,6 +391,51 @@
 [Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.76.0...v0.77.0)
 
 
+<!-- sr:release 0.76.0 -->
+## 0.76.0 (2026-12-08)
+
+### Features
+
+- add interactive terminal workbench (#260) ([394c48d](https://github.com/urmzd/humagen-sdk/commit/394c48d6a390f07cb65fe2c809e34f4d98d09200))
+- add Saige harness authoring skills (#259) ([49b9db5](https://github.com/urmzd/humagen-sdk/commit/49b9db5ee9548ad1c1b2af418f3adcd1304d74ff))
+- add named harness profiles (#231) ([7715a4f](https://github.com/urmzd/humagen-sdk/commit/7715a4f09079b711b567744a5a36d624b81d63fa))
+
+### Bug Fixes
+
+- **github**: expose PR lifecycle and exact CI jobs (#251) ([38ad86f](https://github.com/urmzd/humagen-sdk/commit/38ad86f7b607f85e7ba16237692dd530ba40a711))
+- clean up lint in merged security changes ([2cd7dad](https://github.com/urmzd/humagen-sdk/commit/2cd7dad9e0f37b4351505b04d6d45f5ffe20b1e7))
+- Bound remote MCP response decoding ([a50494b](https://github.com/urmzd/humagen-sdk/commit/a50494bbede67f0702e540f0f8d85bcd79f2b11f))
+- Disable shared Docker proxy networking ([d3d0f7b](https://github.com/urmzd/humagen-sdk/commit/d3d0f7b195908c013bb2ec8bfd403378b19effbd))
+- Bound SearXNG response decoding ([874e67a](https://github.com/urmzd/humagen-sdk/commit/874e67accc697a79908dc43870af3243a3139c66))
+- Bound retained serve artifacts and replay state ([9db0117](https://github.com/urmzd/humagen-sdk/commit/9db0117003b7d7db5e6a7750501e46f3baba7dcb))
+- Deduplicate authenticated webhook deliveries ([ee5ad81](https://github.com/urmzd/humagen-sdk/commit/ee5ad8146e4ddc7bfff028f636ffdf4cff9d6fc9))
+- Restore ACP sessions from saved definition pins ([153607f](https://github.com/urmzd/humagen-sdk/commit/153607fe5134268d80ef45ece9cfe922970545a6))
+- Show complete tool arguments for approval ([2eb99f1](https://github.com/urmzd/humagen-sdk/commit/2eb99f16d01df8382328b6d70c44264695633a43))
+- Confine filesystem sync to its source root ([48b46c3](https://github.com/urmzd/humagen-sdk/commit/48b46c3e7e3faa2ad4cdd72b05c4d45127ad2605))
+- Bound PDF extraction resource use ([c100ae4](https://github.com/urmzd/humagen-sdk/commit/c100ae468df4da117c11ef8dea507748937ca261))
+- Require subscriber opt-in for sensitive event delivery ([1a72b58](https://github.com/urmzd/humagen-sdk/commit/1a72b58d076afe99791ab3f75f9822f7dda8eada))
+- Remove search query text from logs ([6e94a28](https://github.com/urmzd/humagen-sdk/commit/6e94a28ddd75da730a701a515dec4fd20b94c235))
+- Scope MCP credentials to the configured origin ([36c562b](https://github.com/urmzd/humagen-sdk/commit/36c562bc1029f4555c65f595ba05107efa6fa614))
+- Restrict egress to public addresses ([bc64503](https://github.com/urmzd/humagen-sdk/commit/bc64503c767daf6cf44cb513808ae3627a7c63b7))
+- Enforce read-only policy on definition tools ([0e263b6](https://github.com/urmzd/humagen-sdk/commit/0e263b699a34fe100c44cb9fde2928048e89bd3c))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.75.1...v0.76.0)
+
+
+<!-- sr:release 0.75.1 -->
+## 0.75.1 (2026-12-05)
+
+### Bug Fixes
+
+- preserve trusted skill precedence ([d3b88a4](https://github.com/urmzd/saige/commit/d3b88a4aa2c21a50aa35004dbb86b9242ef162ed))
+
+### Misc
+
+- improve the Saige quickstart showcase (#232) ([1510462](https://github.com/urmzd/saige/commit/15104623a49cd50a9cf60c8a1fb8d2f50acb9cb6))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.75.0...v0.75.1)
+
+
 <!-- sr:release 0.75.0 -->
 ## 0.75.0 (2026-12-05)
 
@@ -325,6 +472,56 @@
 [Full Changelog](https://github.com/urmzd/saige/compare/v0.72.0...v0.73.0)
 
 
+## 0.72.0 (2026-12-03)
+
+### Features
+
+- **flow**: mark live text journal provenance (#227) ([4969ca6](https://github.com/urmzd/saige/commit/4969ca640e1e27d8dd13968bc60be9e6e541c15e))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.71.0...v0.72.0)
+
+
+## 0.71.0 (2026-12-03)
+
+### Features
+
+- **isolation**: replace an instance after confirmed death (#226) ([51d6393](https://github.com/urmzd/saige/commit/51d6393d630c2a9755484e28c2e320bcebeb2e4b))
+- **flow**: publish sanitized tool execution arguments (#225) ([45a4982](https://github.com/urmzd/saige/commit/45a4982034bbf33d8f3ce92f914ee6dd34778331))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.70.0...v0.71.0)
+
+
+## 0.70.0 (2026-12-03)
+
+### Features
+
+- **flow**: project ingress as typed run messages (#224) ([7ccfc4f](https://github.com/urmzd/saige/commit/7ccfc4f42e79cf62f858c4637d60cda75018591a))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.69.0...v0.70.0)
+
+
+## 0.69.0 (2026-12-03)
+
+### Features
+
+- **flow**: publish staged effects after recording a turn (#223) ([f650c8d](https://github.com/urmzd/saige/commit/f650c8d3505ac08473e7ab07032fae1ce8dd55b1))
+
+### Bug Fixes
+
+- cap repeated OpenAI embedding identity exchanges (#222) ([a7430f8](https://github.com/urmzd/saige/commit/a7430f8b02d9006a2df19155a14ef84eb87e8cd9))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.68.1...v0.69.0)
+
+
+## 0.68.1 (2026-12-03)
+
+### Bug Fixes
+
+- fall back after invalid model configuration (#221) ([961431d](https://github.com/urmzd/saige/commit/961431d03f6c9df34aa22e9b1e6972442537953b))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.68.0...v0.68.1)
+
+
 ## 0.68.0 (2026-12-03)
 
 ### Features
@@ -343,6 +540,15 @@
 [Full Changelog](https://github.com/urmzd/saige/compare/v0.66.0...v0.67.0)
 
 
+## 0.66.0 (2026-12-03)
+
+### Features
+
+- **github**: SubmitReview posts a host tool's review once per run and head (#218) ([b9034d4](https://github.com/urmzd/saige/commit/b9034d435a906acbf43486dfe8d2037a8e67878f))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.65.3...v0.66.0)
+
+
 ## 0.65.3 (2026-12-03)
 
 ### Bug Fixes
@@ -350,6 +556,19 @@
 - **catalog**: OpenAI image models take PDF input (#216) ([f2c399a](https://github.com/urmzd/saige/commit/f2c399a8a335cdb6edf79dfafd3139c1edf826a9))
 
 [Full Changelog](https://github.com/urmzd/saige/compare/v0.65.2...v0.65.3)
+
+
+## 0.65.2 (2026-12-03)
+
+### Bug Fixes
+
+- **provider**: classify failed workload identity exchanges by cause (#214) ([dc29c7d](https://github.com/urmzd/saige/commit/dc29c7d0fbedec8cbd3008f2eb6ac97f16bf7e7f))
+
+### Misc
+
+- **deps**: openai-go 3.108, auth 0.24.5, doublestar 4.10.7, genai 1.79.1 (v1beta pinned) (#215) ([029bb25](https://github.com/urmzd/saige/commit/029bb257deee6f770f59093b6bbb5f756dcdb13b))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.65.1...v0.65.2)
 
 
 ## 0.65.1 (2026-12-02)
@@ -377,6 +596,50 @@
 - **projectcontext**: project filtered native reader files (#211) ([a68d32d](https://github.com/urmzd/saige/commit/a68d32d4472095e0f7d47c8fd7a27b1296643be8))
 
 [Full Changelog](https://github.com/urmzd/saige/compare/v0.63.0...v0.64.0)
+
+
+## 0.63.0 (2026-12-02)
+
+### Features
+
+- **projectcontext**: give turns pinned repository guidance (#210) ([c9442d2](https://github.com/urmzd/saige/commit/c9442d2bcf1502a8d049ba6134fb24ae38262ac7))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.62.0...v0.63.0)
+
+
+## 0.62.0 (2026-12-02)
+
+### Features
+
+- **projectcontext**: read a repository's agent files from a GitHub tree or a workspace snapshot (#207) ([6ce9de7](https://github.com/urmzd/saige/commit/6ce9de704cb1b4a70ad31032679ba8ffde432bfb))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.61.0...v0.62.0)
+
+
+## 0.61.0 (2026-12-02)
+
+### Features
+
+- **cache**: mark stable tools and shared turn context (#209) ([cd9b5a5](https://github.com/urmzd/saige/commit/cd9b5a5448fd0f33a9a2ea728defebb2aadaacb3))
+
+### Bug Fixes
+
+- **agenthost**: clear busy state when the stream ends (#208) ([db7543c](https://github.com/urmzd/saige/commit/db7543c5792c5d280a2a367933ab849b7b194402))
+
+### Misc
+
+- **adrs**: propose reading a repository's agent files as untrusted, bounded context (#202) ([82b4cd4](https://github.com/urmzd/saige/commit/82b4cd4b966fcdceb4a4b32f938518bb79e592e1))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.60.0...v0.61.0)
+
+
+## 0.60.0 (2026-12-02)
+
+### Features
+
+- **projectcontext**: read a repository's agent files into a bounded, untrusted manifest (#203) ([1638e46](https://github.com/urmzd/saige/commit/1638e463fa3ca4047653b014645f034c20670357))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.59.0...v0.60.0)
 
 
 ## 0.59.0 (2026-12-02)
@@ -550,6 +813,27 @@
 [Full Changelog](https://github.com/urmzd/saige/compare/v0.51.0...v0.52.0)
 
 
+## 0.51.0 (2026-11-24)
+
+### Features
+
+- **sandbox**: keep a failed task's output beside its error ([0a77474](https://github.com/urmzd/saige/commit/0a7747471bd43f008639b38b726124eb236fccb2))
+
+### Bug Fixes
+
+- **provider**: report every failure when a chain stops after failing over ([3ace4c2](https://github.com/urmzd/saige/commit/3ace4c22599efe95a672f356f3fbe96b7e926d62))
+- **flow**: carry a failed turn's retry decision out of the sandbox ([8458b0a](https://github.com/urmzd/saige/commit/8458b0a28e4f1b4303c3951873c8d80f577eafc4))
+- **types**: list the tool error limit and repeated tool call codes in the wire table ([d9f9b8e](https://github.com/urmzd/saige/commit/d9f9b8ee2f76a5bf97578000e89007f4d3b25aad))
+- **flow**: do not retry a turn that failed deterministically ([0046467](https://github.com/urmzd/saige/commit/0046467088e83cfd8cddc83380409947ad7dbf13))
+
+### Misc
+
+- **flow**: build the router chain case in the native runtime's tests ([08d0141](https://github.com/urmzd/saige/commit/08d0141edf23571055cc41ec4e2e1434f07a72d0))
+- **wirecheck**: list the agent limit sentinels under agent/types ([6f9df0c](https://github.com/urmzd/saige/commit/6f9df0ce65fa50f735482c92a056bfdfa49e0879))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.50.0...v0.51.0)
+
+
 ## 0.50.0 (2026-11-23)
 
 ### Features
@@ -584,6 +868,28 @@
 - **agent**: Prompt runs one text message, with an offline quickstart (#161) ([9301120](https://github.com/urmzd/saige/commit/930112046568680d8609d6718fc6706aa83fd9f2))
 
 [Full Changelog](https://github.com/urmzd/saige/compare/v0.47.0...v0.48.0)
+
+
+## 0.47.0 (2026-11-21)
+
+### Features
+
+- **isolation**: a request may choose its image, and a leaser warms one ahead (#173) ([bcab4ff](https://github.com/urmzd/saige/commit/bcab4ff0ddddf3105e896f5d5523ce6f0d0e5bae))
+
+### Bug Fixes
+
+- **mention**: drop the comma after a removed first address (#174) ([d9a04ba](https://github.com/urmzd/saige/commit/d9a04ba68d6965726be6f7f43306adce1b8f0761))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.46.2...v0.47.0)
+
+
+## 0.46.2 (2026-11-21)
+
+### Bug Fixes
+
+- **mention**: a mention anywhere asks, and the whole message is kept (#172) ([5f09e57](https://github.com/urmzd/saige/commit/5f09e572dbf39963d7b5b608ae835078e57638cb))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.46.1...v0.46.2)
 
 
 ## 0.46.1 (2026-11-20)
@@ -731,6 +1037,15 @@
 [Full Changelog](https://github.com/urmzd/saige/compare/v0.39.0...v0.40.0)
 
 
+## 0.39.0 (2026-10-18)
+
+### Features
+
+- **skills**: read Cursor rules and ~/.claude/skills as skill sources (#122) ([0500e3f](https://github.com/urmzd/saige/commit/0500e3fc75e4105e957be23a09b8253ae8f2bb5f))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.38.0...v0.39.0)
+
+
 ## 0.38.0 (2026-10-18)
 
 ### Breaking
@@ -751,6 +1066,20 @@
 - **deps**: bump actions/setup-go from 6 to 7 (#112) ([09bb801](https://github.com/urmzd/saige/commit/09bb80158e3005b27db964e9f566c7cf4ef4a2e0))
 
 [Full Changelog](https://github.com/urmzd/saige/compare/v0.36.0...v0.37.0)
+
+
+## 0.36.0 (2026-10-14)
+
+### Features
+
+- **agent**: stop a run mid-turn and keep the turn (#115) ([c200ae4](https://github.com/urmzd/saige/commit/c200ae4dec5d45ecb3267a09a0bbee6a95ae8745))
+
+### Misc
+
+- clarify capabilities and runnable quickstarts (#114) ([d60cddf](https://github.com/urmzd/saige/commit/d60cddf13cf6bb9d2d13c49c88c25dfe0116d23a))
+- **durable**: refresh legacy fixture approval deadlines (#113) ([7eedba4](https://github.com/urmzd/saige/commit/7eedba4ee82964e07133e68366724f34a3d1c956))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.35.0...v0.36.0)
 
 
 ## 0.35.0 (2026-10-11)
@@ -808,6 +1137,19 @@
 [Full Changelog](https://github.com/urmzd/saige/compare/v0.33.0...v0.34.0)
 
 
+## 0.33.0 (2026-10-10)
+
+### Features
+
+- **definition**: portable, versioned agent definitions (#91) ([ee8f90f](https://github.com/urmzd/saige/commit/ee8f90f69ac31e714dfdd1487b7aa75923909673))
+
+### Bug Fixes
+
+- **google**: name the structured-output MIME type once (#94) ([7770d81](https://github.com/urmzd/saige/commit/7770d81797119e2d06f01e652dde4395cc9e38f3))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.32.0...v0.33.0)
+
+
 ## 0.32.0 (2026-10-10)
 
 ### Features
@@ -839,6 +1181,78 @@
 [Full Changelog](https://github.com/urmzd/saige/compare/v0.30.0...v0.31.0)
 
 
+## 0.30.0 (2026-10-10)
+
+### Features
+
+- **agent**: pluggable compaction strategies with per-agent policy and records (#76) ([0fe6898](https://github.com/urmzd/saige/commit/0fe6898135b13717a909978ee7b3b3ae994657ac))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.29.0...v0.30.0)
+
+
+## 0.29.0 (2026-10-10)
+
+### Features
+
+- **agent**: run-lifecycle hooks and input/output guardrails (#79) ([718402e](https://github.com/urmzd/saige/commit/718402e9a6dd00fe58afc55e97a2c89116a7a274))
+
+### Misc
+
+- **deps**: update vendor SDKs and adopt native Anthropic structured output (#81) ([36258de](https://github.com/urmzd/saige/commit/36258de2d183392dccb026530757be1df26c72bc))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.28.0...v0.29.0)
+
+
+## 0.28.0 (2026-10-10)
+
+### Features
+
+- serve a pulled Ollama model by default, add embedderregistry.Text, fix stale comments (#77) ([24394bf](https://github.com/urmzd/saige/commit/24394bf183d16aff06649e84b704cedc8f70efe7))
+- **tools**: add a default harness toolset with a Docker sandbox (#78) ([b9ff793](https://github.com/urmzd/saige/commit/b9ff79388ef377262cb05dbc24cc0ce9c8a344c9))
+
+### Misc
+
+- **agent**: order the spawn finish-injection test on the parent's second turn (#80) ([44aa36e](https://github.com/urmzd/saige/commit/44aa36e373e741554d49e6206b8d3aafec505c9b))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.27.0...v0.28.0)
+
+
+## 0.27.0 (2026-10-10)
+
+### Features
+
+- **eval**: add a Postgres results store and online, trace-sourced evals (#74) ([ea21a54](https://github.com/urmzd/saige/commit/ea21a54cac943f618a2157ff5529f715a8514b1e))
+- streamable-HTTP saige-mcp with agent tool, and richer agenttest models (#73) ([61acf5a](https://github.com/urmzd/saige/commit/61acf5a83f2a9713a697e97bdfdc8cc7e25363f6))
+
+### Misc
+
+- add stress suite, -cpu benchmarks and nightly stress workflow (#71) ([ead29c8](https://github.com/urmzd/saige/commit/ead29c82cef6d9894e7614b38ba46a2fb28f8a69))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.26.0...v0.27.0)
+
+
+## 0.26.0 (2026-10-10)
+
+### Breaking
+
+- **agent**: bounded sub-agent budgets, private scratch, and pass-by-reference delegation (#75) ([50667ba](https://github.com/urmzd/saige/commit/50667babe70580e1f0e1e765140f50732938b2b4))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.25.0...v0.26.0)
+
+
+## 0.25.0 (2026-10-10)
+
+### Features
+
+- **memory**: add Postgres memory store with hybrid recall and conversation recall (#72) ([19e50f6](https://github.com/urmzd/saige/commit/19e50f6984cac5e973b77fdd3c5dad27a3e9fcd1))
+
+### Misc
+
+- copy-paste quick start, concepts, tool calling and delegation guides (#70) ([717ec6b](https://github.com/urmzd/saige/commit/717ec6bbfa017ab5e77480d653ddb2a15adabd1a))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.24.0...v0.25.0)
+
+
 ## 0.24.0 (2026-10-09)
 
 ### Features
@@ -846,6 +1260,21 @@
 - **agent**: typed function tools and adaptive approval grants (#68) ([0521163](https://github.com/urmzd/saige/commit/052116359d93774f9dd7036f92ff3671982cbc18))
 
 [Full Changelog](https://github.com/urmzd/saige/compare/v0.23.0...v0.24.0)
+
+
+## 0.23.0 (2026-10-09)
+
+### Features
+
+- model-neutral dials for generation settings (#69) ([d9811ff](https://github.com/urmzd/saige/commit/d9811ff207d770e58d943654da692d5eaaf92ae0))
+- **rag**: structured keyword queries, highlighting, and hybrid fusion tuning (#67) ([02eb420](https://github.com/urmzd/saige/commit/02eb4206a0b84a8195a808f16c6ecaa26150cafe))
+- **cli**: add catalog reconcile and a monthly catalog freshness check (#66) ([85c7c97](https://github.com/urmzd/saige/commit/85c7c97dbcb2781455afa7abf3749e78df0ada7d))
+
+### Misc
+
+- upgrade urmzd/sr action to v9 (#65) ([8a7c5e8](https://github.com/urmzd/saige/commit/8a7c5e86dd74b5ec322532abf2376d8d5afa2f95))
+
+[Full Changelog](https://github.com/urmzd/saige/compare/v0.22.0...v0.23.0)
 
 
 ## 0.22.0 (2026-10-09)
