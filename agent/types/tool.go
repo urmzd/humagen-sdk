@@ -77,8 +77,9 @@ type ParameterSchema struct {
 type PropertyDef struct {
 	// Nullable permits JSON null in addition to Type.
 	// The parent schema's Required list controls field presence.
-	Nullable    bool                   `json:"nullable,omitempty"`
-	Type        string                 `json:"type"`
+	Nullable bool `json:"nullable,omitempty"`
+	// Type is a JSON Schema type name. An empty Type accepts any value.
+	Type        string                 `json:"type,omitempty"`
 	Description string                 `json:"description,omitempty"`
 	Enum        []string               `json:"enum,omitempty"`
 	Items       *PropertyDef           `json:"items,omitempty"`

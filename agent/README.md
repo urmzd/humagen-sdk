@@ -313,6 +313,10 @@ that reply is the final answer. A provider that cannot enforce a schema fails
 the run with `types.ErrInvalidModelConfig`, also behind retry, fallback and
 tracing decorators. The schema is never dropped.
 
+When the model can call tools, a schema with a map or an `any` field goes to
+the `final_answer` tool instead, because native structured output cannot carry
+it (see [Open values](../docs/guides/tool-schemas.md#open-values)).
+
 `agent.Config.ServerTools` (`WithServerTools`) is informational: the loop
 neither sends nor validates it. Enable provider-run tools on the adapter with
 `anthropic.WithServerTools` or `google.WithServerTools`.

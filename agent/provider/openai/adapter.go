@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -458,10 +459,30 @@ func parameterSchemaToMap(ps types.ParameterSchema) map[string]any {
 // object must list all of its properties as required. The first is added
 // here, since a ParameterSchema has no way to say otherwise. The second is the
 // caller's choice, so a schema with optional properties is sent non-strict
-// rather than rejected: the API then treats the schema as guidance.
+// rather than rejected: the API then treats the schema as guidance. A schema
+// with a property that has no type, or an object with no properties, is sent
+// non-strict too, because strict mode has no form for either.
 func responseSchema(ps types.ParameterSchema) (map[string]any, bool) {
 	schema := parameterSchemaToMap(ps)
 	return schema, closeObjects(schema)
+}
+
+// closeNested is closeObjects for a schema below the root. It leaves an object
+// with no properties open, because closing it would allow only {}.
+func closeNested(node map[string]any) bool {
+	if node["type"] == nil {
+		return false
+	}
+	if props, _ := node["properties"].(map[string]any); isObject(node) && len(props) == 0 {
+		return false
+	}
+	return closeObjects(node)
+}
+
+// isObject reports whether a schema's type is object, or a union with it.
+func isObject(node map[string]any) bool {
+	union, _ := node["type"].([]string)
+	return node["type"] == types.SchemaObject || slices.Contains(union, types.SchemaObject)
 }
 
 // closeObjects sets additionalProperties to false on every object in the
@@ -469,13 +490,7 @@ func responseSchema(ps types.ParameterSchema) (map[string]any, bool) {
 // properties.
 func closeObjects(node map[string]any) bool {
 	strict := true
-	object := node["type"] == "object"
-	if union, ok := node["type"].([]string); ok {
-		for _, member := range union {
-			object = object || member == "object"
-		}
-	}
-	if object {
+	if isObject(node) {
 		node["additionalProperties"] = false
 		props, _ := node["properties"].(map[string]any)
 		required := map[string]bool{}
@@ -489,12 +504,12 @@ func closeObjects(node map[string]any) bool {
 			if !required[name] {
 				strict = false
 			}
-			if m, ok := child.(map[string]any); ok && !closeObjects(m) {
+			if m, ok := child.(map[string]any); ok && !closeNested(m) {
 				strict = false
 			}
 		}
 	}
-	if items, ok := node["items"].(map[string]any); ok && !closeObjects(items) {
+	if items, ok := node["items"].(map[string]any); ok && !closeNested(items) {
 		strict = false
 	}
 	return strict

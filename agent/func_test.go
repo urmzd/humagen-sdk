@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/urmzd/humagen-sdk/agent/agenttest"
 	"github.com/urmzd/humagen-sdk/agent/registry"
@@ -304,5 +306,31 @@ func TestFuncEmbeddedInput(t *testing.T) {
 	}
 	if got.Query != "go" || got.Limit != 5 {
 		t.Fatalf("decoded input = %+v", got)
+	}
+}
+
+// A call that follows the schema decodes, whatever the types of the fields.
+func TestFuncDecodesFieldTypesWithOwnJSON(t *testing.T) {
+	type event struct {
+		Start  time.Time         `json:"start"`
+		Labels map[string]string `json:"labels"`
+		Body   []byte            `json:"body"`
+		Extra  any               `json:"extra"`
+	}
+	var got event
+	tool := Func("save", "Save an event", func(_ RunContext[NoDeps], in event) (string, error) {
+		got = in
+		return "ok", nil
+	})
+	args := map[string]any{"start": "2026-01-02T03:04:05Z", "labels": map[string]any{"team": "sdk"}, "body": "aGk=", "extra": []any{true}}
+	if err := types.ValidateToolArgs(tool.Definition().Parameters, args); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tool.Execute(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	want := event{Start: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), Labels: map[string]string{"team": "sdk"}, Body: []byte("hi"), Extra: []any{true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("decoded input = %+v, want %+v", got, want)
 	}
 }
