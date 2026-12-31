@@ -80,6 +80,39 @@ Existing pointer-derived schemas now advertise null explicitly.
 Non-pointer fields keep their previous type behavior.
 A plain pointer cannot distinguish absent from null after Go struct decoding; use the argument map when that distinction matters.
 
+### Embedded structs
+
+`SchemaFrom` follows the rules of `encoding/json`, so a value that fits the schema decodes without loss.
+
+```go
+type Paging struct {
+    Limit int `json:"limit,omitempty"`
+}
+
+type Search struct {
+    Query  string `json:"query"`
+    Paging                       // Promoted: "limit" sits beside "query".
+}
+
+type NamedSearch struct {
+    Query  string `json:"query"`
+    Paging `json:"paging"`       // Nested: {"query": ..., "paging": {"limit": ...}}.
+}
+```
+
+| Embedded field | Schema |
+|---|---|
+| Struct, or pointer to a struct | Its fields are promoted. Each field's own `omitempty` tag decides whether it is required. |
+| Struct with a `json` name | One nested object with that name. |
+| Unexported struct | Its exported fields are promoted. |
+| Pointer to an unexported struct | Skipped, because `encoding/json` cannot allocate it. |
+| Exported type that is not a struct | One property with the type's name. |
+| Unexported type that is not a struct | Skipped. |
+
+When two fields have the same name, the shallower field wins.
+At the same depth, a field with a `json` name wins over one without.
+If the two still tie, the schema has neither.
+
 ## Verification and limits
 
 Tests validate missing, null, valid string, invalid string, and wrong-type values against the generated JSON Schema.

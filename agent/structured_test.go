@@ -103,6 +103,28 @@ func TestStructuredNative(t *testing.T) {
 	}
 }
 
+type Picks struct {
+	Who []string `json:"who"`
+}
+
+// An embedded struct's fields sit beside the parent's in the schema and in
+// the answer, so an answer that follows the schema fills them.
+func TestStructuredEmbeddedOutput(t *testing.T) {
+	type answer struct {
+		Text string `json:"text"`
+		Picks
+	}
+	p := &schemaProvider{schema: [][]types.Delta{agenttest.TextResponse(`{"text": "Ask them", "who": ["Ada", "Alan"]}`)}}
+	a := must.Get(New(Config{Provider: p}))
+	got, _, err := Structured(context.Background(), a, []types.Message{types.UserMsg(types.Text("Who?"))}, OutputSpec[answer]{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Text != "Ask them" || !slices.Equal(got.Who, []string{"Ada", "Alan"}) {
+		t.Fatalf("answer = %+v", got)
+	}
+}
+
 func TestStructuredFinalAnswerTool(t *testing.T) {
 	tests := []struct {
 		name      string
