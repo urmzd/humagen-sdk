@@ -490,7 +490,7 @@ if err != nil {
 text, err := agent.CollectText(a.Invoke(ctx, []types.Message{types.UserMsg(types.Text("go"))}))
 ```
 
-A fake argument is the property's default, then its first enum value, then a fixed sample for its type. `RequiredOnly` leaves optional properties out. The emulator honors the tool choice (`none` answers at once, a named choice calls only that tool), and a call with a response schema gets `FakeValue` JSON for the schema. Set `Caps` or `CatalogModel` on the returned model to test capability checks.
+A fake argument is the property's default, then its first enum value, then a fixed sample for its type. A `time.Time` or `[]byte` field of a derived schema gets a date or base64. `RequiredOnly` leaves optional properties out. The emulator honors the tool choice (`none` answers at once, a named choice calls only that tool), and a call with a response schema gets `FakeValue` JSON for the schema. Set `Caps` or `CatalogModel` on the returned model to test capability checks.
 
 ## Related
 
