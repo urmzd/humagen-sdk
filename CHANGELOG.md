@@ -1,5 +1,23 @@
 # Changelog
 
+<!-- sr:release 0.92.2 -->
+## 0.92.2 (2026-12-31)
+
+### Bug Fixes
+
+- **agent**: promote embedded struct fields in derived schemas (#323) ([9cfaf05](https://github.com/urmzd/humagen-sdk/commit/9cfaf056f04136c31f27f5f8c882b86ecc5e956a))
+
+### Misc
+
+- **deps**: bump github.com/bmatcuk/doublestar/v4 from 4.10.7 to 4.10.9 (#321) ([6bcc344](https://github.com/urmzd/humagen-sdk/commit/6bcc34433ac1f518e0496d8b2558217b5fe71570))
+- **deps**: bump github.com/jackc/pgx/v5 from 5.13.0 to 5.14.1 (#322) ([964e55e](https://github.com/urmzd/humagen-sdk/commit/964e55e88139ec030ffe8991fd7fa77aa9179a02))
+- **deps**: bump google.golang.org/genai from 1.84.0 to 1.85.0 (#315) ([e5fccaa](https://github.com/urmzd/humagen-sdk/commit/e5fccaa84d4995536a01fc7b0b28835acd1f575d))
+- **deps**: bump github.com/coder/websocket from 1.8.16 to 1.8.17 (#314) ([5260f70](https://github.com/urmzd/humagen-sdk/commit/5260f70a281d6765581b9a8ecfdfab1e02fbb168))
+- correct the sandbox README and restore missing changelog entries (#320) ([b7be581](https://github.com/urmzd/humagen-sdk/commit/b7be58151b96640c726a40630bd8231e447b5379))
+
+[Full Changelog](https://github.com/urmzd/humagen-sdk/compare/v0.92.1...v0.92.2)
+
+
 <!-- sr:release 0.92.1 -->
 ## 0.92.1 (2026-12-28)
 
