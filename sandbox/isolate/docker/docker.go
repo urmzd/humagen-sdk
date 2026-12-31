@@ -791,6 +791,19 @@ func (i *instance) Project() workspace.Workspace { return i.projectWS }
 // Me implements isolate.Instance: the size-limited volume at MeDir.
 func (i *instance) Me() workspace.Workspace { return i.meWS }
 
+// unsupported is why this driver cannot run c as it is, or nil.
+func unsupported(c isolate.Command) error {
+	if len(c.HostDirs) > 0 {
+		return fmt.Errorf("%w: docker: no host directories", isolate.ErrUnsupported)
+	}
+	for k := range c.Env {
+		if strings.HasPrefix(k, "DOCKER_") {
+			return fmt.Errorf("%w: docker: env %q: DOCKER_ variables are the CLI's own", isolate.ErrInvalidCommand, k)
+		}
+	}
+	return nil
+}
+
 // Exec implements isolate.Instance. A command that times out or whose ctx
 // ends restarts its compartment: docker exec cannot end the processes it
 // started any other way. The restart ends every process in that
@@ -806,10 +819,8 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	if err := c.Validate(); err != nil {
 		return isolate.ExitStatus{}, err
 	}
-	for k := range c.Env {
-		if strings.HasPrefix(k, "DOCKER_") {
-			return isolate.ExitStatus{}, fmt.Errorf("%w: docker: env %q: DOCKER_ variables are the CLI's own", isolate.ErrInvalidCommand, k)
-		}
+	if err := unsupported(c); err != nil {
+		return isolate.ExitStatus{}, err
 	}
 	name := i.workload
 	dir := path.Join(isolate.WorkDir, c.Dir)

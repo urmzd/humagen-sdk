@@ -761,6 +761,9 @@ func (i *instance) Exec(ctx context.Context, c isolate.Command, stdio isolate.St
 	if err := c.Validate(); err != nil {
 		return isolate.ExitStatus{}, err
 	}
+	if len(c.HostDirs) > 0 {
+		return isolate.ExitStatus{}, fmt.Errorf("%w: kubernetes: no host directories", isolate.ErrUnsupported)
+	}
 	if c.In == isolate.Connectors {
 		return isolate.ExitStatus{}, fmt.Errorf("%w: the instance has no connectors compartment", isolate.ErrInvalidCommand)
 	}
