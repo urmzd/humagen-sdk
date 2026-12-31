@@ -45,6 +45,10 @@ type Options struct {
 	// asserts that Start refuses every spec with Connectors
 	// (isolate.ErrUnsupported) instead of using one.
 	RefusesConnectors bool
+	// RefusesSpawn is for a driver that runs no detached commands: the
+	// Spawn check then asserts that Spawn fails with
+	// isolate.ErrUnsupported.
+	RefusesSpawn bool
 }
 
 // Run runs the suite against d.
@@ -309,6 +313,14 @@ func (s suite) spawnIn(t *testing.T, inst isolate.Execer, script string) *isolat
 // spawn holds a spawned process to what isolate.Process promises.
 func (s suite) spawn(t *testing.T) {
 	inst := s.start(t, isolate.Spec{})
+	if s.o.RefusesSpawn {
+		_, err := isolate.Spawn(context.Background(), inst, isolate.NewProcessID(),
+			isolate.Command{Argv: []string{"/bin/sh", "-c", "true"}, Env: s.o.Env})
+		if !errors.Is(err, isolate.ErrUnsupported) {
+			t.Fatalf("spawn: err = %v, want ErrUnsupported", err)
+		}
+		return
+	}
 	t.Run("OutputAndCode", func(t *testing.T) {
 		p := s.spawnIn(t, inst, "echo out; echo err >&2; pwd | sed 's,.*/,,'; exit 7")
 		out, _, st, err := follow(t, p, 0)

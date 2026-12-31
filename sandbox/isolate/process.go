@@ -284,7 +284,7 @@ func Spawn(ctx context.Context, in Execer, id string, cmd Command) (*Process, er
 	}
 	argv := append([]string{shell, "-c", spawnScript, scriptName, id, path.Join(".", cmd.Dir), runScript}, cmd.Argv...)
 	var stderr limited
-	st, err := in.Exec(ctx, Command{Argv: argv, Env: cmd.Env, Timeout: spawnTimeout, Detached: true}, Stdio{Stderr: &stderr})
+	st, err := in.Exec(ctx, Command{Argv: argv, Env: cmd.Env, Timeout: spawnTimeout, Detached: true, HostDirs: cmd.HostDirs}, Stdio{Stderr: &stderr})
 	switch {
 	case err != nil:
 		return nil, err
